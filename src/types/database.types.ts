@@ -84,6 +84,126 @@ export type Database = {
           },
         ]
       }
+      communication_channels: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          display_name: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          medium: string
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          display_name: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          medium: string
+          organization_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          display_name?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          medium?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_channels_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_channels_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      external_facilities: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          display_name: string
+          facility_kind: string
+          hospital_id: string
+          id: string
+          locality: string | null
+          management_ref: string
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          created_by?: string | null
+          display_name: string
+          facility_kind: string
+          hospital_id: string
+          id?: string
+          locality?: string | null
+          management_ref?: string
+          organization_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          display_name?: string
+          facility_kind?: string
+          hospital_id?: string
+          id?: string
+          locality?: string | null
+          management_ref?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "external_facilities_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "external_facilities_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       hospital_beds: {
         Row: {
           code: string
@@ -744,6 +864,86 @@ export type Database = {
         }
         Relationships: []
       }
+      referral_pathways: {
+        Row: {
+          channel_id: string
+          code: string
+          created_at: string
+          created_by: string | null
+          direction: string
+          display_name: string
+          facility_id: string
+          flow_kind: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          organization_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          channel_id: string
+          code: string
+          created_at?: string
+          created_by?: string | null
+          direction: string
+          display_name: string
+          facility_id: string
+          flow_kind: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          organization_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          channel_id?: string
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          direction?: string
+          display_name?: string
+          facility_id?: string
+          flow_kind?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_pathways_channel_hospital_fk"
+            columns: ["channel_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "communication_channels"
+            referencedColumns: ["id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "referral_pathways_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referral_pathways_facility_hospital_fk"
+            columns: ["facility_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "external_facilities"
+            referencedColumns: ["id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "referral_pathways_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       role_permissions: {
         Row: {
           created_at: string
@@ -839,10 +1039,12 @@ export type Database = {
         Args: { target_hospital_id: string }
         Returns: {
           can_manage_memberships: boolean
+          can_manage_referral_network: boolean
           can_manage_structure: boolean
           can_read_audit: boolean
           can_read_hospital: boolean
           can_read_memberships: boolean
+          can_read_referral_network: boolean
           can_read_structure: boolean
           can_switch_context: boolean
         }[]

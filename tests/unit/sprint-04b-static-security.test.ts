@@ -207,13 +207,19 @@ describe("Sprint 04B - painel com capacidades efetivas", () => {
     expect(panel).toMatch(
       /capabilities\.canReadMemberships \?[\s\S]{0,200}?["'`]\/painel\/admin\/equipe["'`][\s\S]{0,200}?Ver equipe/,
     );
-    // canReadMemberships e canReadStructure (Sprint 05) sao as capacidades consumidas pelo painel; a
-    // visibilidade da listagem NAO depende mais de canManageMemberships.
-    expect(countMatches(panel, /capabilities\./g)).toBe(2);
+    // canReadMemberships, canReadStructure (Sprint 05) e canReadReferralNetwork
+    // (Sprint 06) sao as capacidades consumidas pelo painel; a visibilidade da
+    // listagem NAO depende mais de canManageMemberships.
+    expect(countMatches(panel, /capabilities\./g)).toBe(3);
     // Sprint 05: o painel tambem condiciona o link da estrutura a canReadStructure.
     expect(panel).toMatch(/capabilities\.canReadStructure/);
     expect(panel).toContain("/painel/admin/estrutura");
     expect(panel).toContain("Estrutura do hospital");
+    // Sprint 06: o link da rede de referencia segue a capacidade de LEITURA.
+    expect(panel).toMatch(/capabilities\.canReadReferralNetwork/);
+    expect(panel).toContain("/painel/admin/rede-referencia");
+    expect(panel).toContain("Rede de referência");
+    expect(panel).not.toMatch(/canManageReferralNetwork/);
     expect(panel).not.toMatch(/capabilities\.canManageMemberships/);
     // Sem alternativa desabilitada quando a capacidade e falsa.
     expect(panel).not.toMatch(/disabled/i);

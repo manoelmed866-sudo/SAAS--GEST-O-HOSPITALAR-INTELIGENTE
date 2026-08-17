@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 // cookie sob RLS. O resolver nao recebe hospitalId/organizationId por argumento,
 // nao le navegador, query string, form data, storage nem cookie, e nao grava
 // cookie nem redireciona. Nenhum papel, scope ou codigo de permissao cru e
-// exposto: apenas cinco booleanos semanticos.
+// exposto: apenas booleanos semanticos.
 //
 // Fail-closed:
 // Erro da RPC, ausencia de linha, mais de uma linha, campo ausente/nulo/nao
@@ -31,6 +31,8 @@ export type HospitalCapabilities = {
   canSwitchContext: boolean;
   canReadStructure: boolean;
   canManageStructure: boolean;
+  canReadReferralNetwork: boolean;
+  canManageReferralNetwork: boolean;
 };
 
 export type ActiveHospitalCapabilities = {
@@ -48,8 +50,9 @@ export type HospitalCapabilitiesResult =
   | { status: "invalid" }
   | { status: "error" };
 
-// Schema estrito da linha devolvida pela RPC: exatamente sete booleanos, sem
-// propriedades adicionais (Sprint 05 adiciona os dois booleanos de estrutura).
+// Schema estrito da linha devolvida pela RPC: exatamente nove booleanos, sem
+// propriedades adicionais (Sprint 05 adiciona os dois booleanos de estrutura;
+// Sprint 06 adiciona os dois booleanos da rede de referencia).
 const capabilitiesRowSchema = z
   .object({
     can_read_hospital: z.boolean(),
@@ -59,6 +62,8 @@ const capabilitiesRowSchema = z
     can_switch_context: z.boolean(),
     can_read_structure: z.boolean(),
     can_manage_structure: z.boolean(),
+    can_read_referral_network: z.boolean(),
+    can_manage_referral_network: z.boolean(),
   })
   .strict();
 
@@ -104,6 +109,8 @@ export async function resolveActiveHospitalCapabilities(): Promise<HospitalCapab
       canSwitchContext: row.can_switch_context,
       canReadStructure: row.can_read_structure,
       canManageStructure: row.can_manage_structure,
+      canReadReferralNetwork: row.can_read_referral_network,
+      canManageReferralNetwork: row.can_manage_referral_network,
     },
   };
 }

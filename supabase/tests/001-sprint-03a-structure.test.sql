@@ -212,8 +212,8 @@ select is((select count(*)::integer from public.roles where scope = 'platform'),
 select is((select count(*)::integer from public.roles where scope = 'organization'), 3, 'tres papeis organization foram criados');
 select is((select count(*)::integer from public.roles where scope = 'hospital'), 3, 'tres papeis hospital foram criados');
 select is((select count(*)::integer from public.permissions where scope = 'platform'), 7, 'sete permissoes platform foram criadas');
-select is((select count(*)::integer from public.permissions where scope = 'organization'), 10, 'dez permissoes organization existem (oito da Sprint 03A e duas de estrutura da Sprint 05)');
-select is((select count(*)::integer from public.permissions where scope = 'hospital'), 7, 'sete permissoes hospital existem (cinco da Sprint 03A e duas de estrutura da Sprint 05)');
+select is((select count(*)::integer from public.permissions where scope = 'organization'), 12, 'doze permissoes organization existem (oito da Sprint 03A, duas de estrutura da Sprint 05 e duas de rede da Sprint 06)');
+select is((select count(*)::integer from public.permissions where scope = 'hospital'), 9, 'nove permissoes hospital existem (cinco da Sprint 03A, duas de estrutura da Sprint 05 e duas de rede da Sprint 06)');
 
 select is(
   (

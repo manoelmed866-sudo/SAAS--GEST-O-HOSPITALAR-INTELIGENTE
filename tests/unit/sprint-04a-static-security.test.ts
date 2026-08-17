@@ -163,7 +163,7 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
     "}",
   );
 
-  it("HospitalCapabilities tem exatamente as sete capacidades camelCase", () => {
+  it("HospitalCapabilities tem exatamente as nove capacidades camelCase", () => {
     for (const cap of [
       "canReadHospital",
       "canReadMemberships",
@@ -172,11 +172,14 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
       "canSwitchContext",
       "canReadStructure",
       "canManageStructure",
+      "canReadReferralNetwork",
+      "canManageReferralNetwork",
     ]) {
       expect(capabilitiesType).toContain(cap);
     }
-    // Exatamente sete propriedades booleanas no tipo (Sprint 05 adiciona duas).
-    expect((capabilitiesType.match(/:\s*boolean/g) ?? []).length).toBe(7);
+    // Exatamente nove propriedades booleanas no tipo (Sprint 05 somou duas de
+    // estrutura; Sprint 06 somou duas de rede de referencia).
+    expect((capabilitiesType.match(/:\s*boolean/g) ?? []).length).toBe(9);
   });
 
   it("HospitalCapabilitiesResult preserva somente os quatro estados", () => {
@@ -186,7 +189,7 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
     expect(states).toEqual(new Set(["active", "absent", "invalid", "error"]));
   });
 
-  it("o schema da linha usa .strict() com os sete campos snake_case", () => {
+  it("o schema da linha usa .strict() com os nove campos snake_case", () => {
     const schema = sliceBody(full, "capabilitiesRowSchema", "capabilitiesResponseSchema");
     for (const field of [
       "can_read_hospital",
@@ -196,10 +199,12 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
       "can_switch_context",
       "can_read_structure",
       "can_manage_structure",
+      "can_read_referral_network",
+      "can_manage_referral_network",
     ]) {
       expect(schema).toContain(field);
     }
-    expect((schema.match(/z\.boolean\(\)/g) ?? []).length).toBe(7);
+    expect((schema.match(/z\.boolean\(\)/g) ?? []).length).toBe(9);
     expect(schema).toMatch(/\.strict\(\)/);
   });
 
@@ -327,7 +332,7 @@ describe("Sprint 04A - tipos gerados", () => {
     expect(types).toMatch(/Args:\s*\{\s*target_hospital_id:\s*string\s*\}/);
   });
 
-  it("Returns e array com exatamente os sete booleanos snake_case e sem string", () => {
+  it("Returns e array com exatamente os nove booleanos snake_case e sem string", () => {
     const fnBlock = sliceBody(types, "get_effective_hospital_capabilities:", "}[]");
     const returnsBlock = fnBlock.slice(fnBlock.indexOf("Returns: {"));
     for (const field of [
@@ -338,10 +343,12 @@ describe("Sprint 04A - tipos gerados", () => {
       "can_switch_context",
       "can_read_structure",
       "can_manage_structure",
+      "can_read_referral_network",
+      "can_manage_referral_network",
     ]) {
       expect(returnsBlock).toContain(field);
     }
-    expect((returnsBlock.match(/:\s*boolean/g) ?? []).length).toBe(7);
+    expect((returnsBlock.match(/:\s*boolean/g) ?? []).length).toBe(9);
     expect(returnsBlock).not.toMatch(/:\s*string/);
     expect(types).toMatch(/Returns:\s*\{[\s\S]*?\}\[\]/);
   });
