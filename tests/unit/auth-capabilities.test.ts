@@ -35,6 +35,8 @@ const ALL_FALSE_ROW = {
   can_switch_context: false,
   can_read_structure: false,
   can_manage_structure: false,
+  can_read_referral_network: false,
+  can_manage_referral_network: false,
 };
 
 const ALL_TRUE_ROW = {
@@ -45,6 +47,8 @@ const ALL_TRUE_ROW = {
   can_switch_context: true,
   can_read_structure: true,
   can_manage_structure: true,
+  can_read_referral_network: true,
+  can_manage_referral_network: true,
 };
 
 function mockActiveContext() {
@@ -70,7 +74,7 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
     vi.clearAllMocks();
   });
 
-  it("mapeia sete false", async () => {
+  it("mapeia nove false", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_FALSE_ROW], error: null });
     const resolve = await importResolver();
@@ -88,11 +92,13 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canSwitchContext: false,
         canReadStructure: false,
         canManageStructure: false,
+        canReadReferralNetwork: false,
+        canManageReferralNetwork: false,
       },
     });
   });
 
-  it("mapeia sete true", async () => {
+  it("mapeia nove true", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_TRUE_ROW], error: null });
     const resolve = await importResolver();
@@ -110,6 +116,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canSwitchContext: true,
         canReadStructure: true,
         canManageStructure: true,
+        canReadReferralNetwork: true,
+        canManageReferralNetwork: true,
       },
     });
   });
@@ -126,6 +134,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_switch_context: true,
           can_read_structure: true,
           can_manage_structure: false,
+          can_read_referral_network: true,
+          can_manage_referral_network: false,
         },
       ],
       error: null,
@@ -145,6 +155,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canSwitchContext: true,
         canReadStructure: true,
         canManageStructure: false,
+        canReadReferralNetwork: true,
+        canManageReferralNetwork: false,
       },
     });
   });
@@ -161,6 +173,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_switch_context: false,
           can_read_structure: true,
           can_manage_structure: false,
+          can_read_referral_network: true,
+          can_manage_referral_network: false,
         },
       ],
       error: null,
@@ -300,6 +314,8 @@ describe("resolveActiveHospitalCapabilities - fail-closed na resposta da RPC", (
       can_read_audit: true,
       can_read_structure: true,
       can_manage_structure: true,
+      can_read_referral_network: true,
+      can_manage_referral_network: true,
       // sem can_switch_context
     };
     configureRpc({ data: [missing], error: null });

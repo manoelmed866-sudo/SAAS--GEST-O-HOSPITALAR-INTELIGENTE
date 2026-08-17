@@ -94,6 +94,11 @@ export default async function PanelPage() {
                     Estrutura do hospital
                   </Link>
                 ) : null}
+                {context.capabilities.canReadReferralNetwork ? (
+                  <Link className="button" href="/painel/admin/rede-referencia">
+                    Rede de referência
+                  </Link>
+                ) : null}
               </>
             ) : null}
 
