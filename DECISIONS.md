@@ -649,3 +649,37 @@ Deferimentos registrados:
 - Edicao de nome/descricao (rename) de itens existentes; tipologia avancada de leitos/recursos; cascata de desativacao; leitura da estrutura por papeis assistenciais.
 
 Motivo: entregar a estrutura hospitalar configuravel por instituicao com o MENOR privilegio possivel, provando que o modelo de permissoes semanticas + RLS da Sprint 03A sustenta um modulo administrativo completo sem nenhuma superficie SECURITY DEFINER nova, sem service_role e sem exposicao de identificadores internos.
+
+### DEC-060 - Rede de referencia e comunicacao institucional sob RLS direta SECURITY INVOKER
+
+A Sprint 06 modela a rede de referencia e comunicacao institucional do hospital (unidades de referencia externas, canais de comunicacao e fluxos configurados de encaminhamento/transferencia/retorno) como CONFIGURACAO administrativa nao clinica, em tres tabelas multi-tenant novas: `external_facilities`, `communication_channels` e `referral_pathways`.
+
+Arquitetura de acesso:
+
+- Mesmo regime de menor privilegio da DEC-059: leituras e mutacoes diretas sob o cliente autenticado, com o RLS como barreira final — SECURITY INVOKER por construcao. NENHUMA funcao SECURITY DEFINER nova foi criada.
+- Novas permissoes semanticas `referral_network.read` e `referral_network.manage` nos escopos organization e hospital, mapeadas somente a organization_admin (ambas), hospital_admin (ambas) e auditores (read). `member` nao le a administracao da rede; `platform_admin` nao possui bypass.
+- `get_effective_hospital_capabilities` estendida (drop + recreate, semantica da DEC-054 preservada) com `can_read_referral_network` e `can_manage_referral_network`, totalizando NOVE booleanos.
+
+Grants minimos e policies fail-closed:
+
+- Privilegios base zerados; SELECT de tabela; INSERT restrito as colunas de cadastro; UPDATE restrito a `status`. `management_ref` e `created_by` nascem por default e nao sao gravaveis pelo cliente. Nenhum DELETE (desativacao logica por status). Nenhuma policy para anon.
+- SELECT exige `referral_network.read`; INSERT/UPDATE exigem `referral_network.manage` (escopo hospitalar OU organizacional); INSERT exige adicionalmente hospital ativo visivel sob RLS.
+
+Invariantes no banco:
+
+- FKs COMPOSTAS garantem que a unidade externa e o canal de um fluxo pertencem ao MESMO hospital do fluxo, alem de hospital/organizacao coerentes em todas as linhas.
+- Unicidade de codigo por hospital; unicidade adicional de fluxo por `(hospital_id, facility_id, direction, flow_kind)`.
+- Trigger de vinculo ativo (`app_private.enforce_active_referral_links`, sem SECURITY DEFINER, sob RLS do proprio usuario): um fluxo so nasce ou reativa apontando para unidade e canal ATIVOS; vinculo invisivel equivale a inexistente.
+- Hardening de integridade (migration incremental, aplicada apos a Etapa 1): o invariante de vinculo ativo passou a valer tambem na REATIVACAO (nao so na criacao); uma unidade ou canal NAO pode ser desativado enquanto houver fluxo ATIVO dependente, sem cascata — o administrador desativa os fluxos primeiro. SQLSTATE dedicado `23P02` para o bloqueio, traduzido pela aplicacao sem expor detalhe interno.
+- Referencias publicas opacas `management_ref` (padrao DEC-057) em todas as tabelas: nenhum UUID interno trafega em HTML/FormData; o resolver expoe referencias SOMENTE a quem possui manage e as Server Actions revalidam tudo no servidor.
+
+Sobre `management_ref` e autorizacao: a referencia opaca e um ENDERECO DE ALVO, nunca um MECANISMO DE AUTORIZACAO. Possuir a referencia de um item nao concede permissao alguma — comprovado em E2E por UPDATE direto via PostgREST com o token JWT real de um usuario sem `referral_network.manage`, negado pela RLS mesmo com a referencia opaca correta em maos. A autorizacao real permanece sempre: capability semantica + contexto institucional ativo revalidado + RLS como barreira final no banco.
+
+Deferimentos registrados:
+
+- Trilha de auditoria transacional para mutacoes da rede: diferida, mesmo regime da DEC-059. A rede registra autoria (`created_by`) e timestamps; a trilha de eventos (`administrative_audit_events`) permanece reservada a governanca de vinculos/papeis. Reavaliacao na Sprint 20 (auditoria ampliada) ou em decisao propria.
+- Edicao de nome/descricao (rename) de itens existentes; cascata de desativacao; integracao externa de regulacao.
+
+Fora do escopo por fronteira de dominio (nao diferimento tecnico): encaminhamento real de paciente, transferencia assistencial realizada, contrarreferencia executada e comunicacao clinica real pertencem as sprints assistenciais (07+); episodio assistencial e historico longitudinal do paciente pertencem a Sprint 13. Um fluxo CONFIGURADO nesta sprint nunca e um encaminhamento EXECUTADO.
+
+Motivo: entregar a rede de referencia e comunicacao institucional configuravel por hospital com o MENOR privilegio possivel, estendendo o mesmo modelo de permissoes semanticas + RLS ja validado nas Sprints 03A-05, e provando que a referencia publica opaca continua sendo apenas um endereco — nunca um atalho de autorizacao — mesmo quando exposta a usuarios com leitura mas sem gestao.

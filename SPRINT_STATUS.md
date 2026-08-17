@@ -13,8 +13,8 @@ As sprints constroem progressivamente a Visao Funcional Completa. A Primeira Ver
 | Sprint 02 | Fundacao local do banco e migracoes | Concluída |
 | Sprint 03 | Autenticacao, contexto institucional e extensao visual autenticada | Concluída |
 | Sprint 04 | Administracao, governanca e design system autenticado inicial | Concluída |
-| Sprint 05 | Cadastro institucional hospitalar | Concluída funcionalmente (aguardando merge) |
-| Sprint 06 | Rede de referencia e comunicacao institucional | Pendente |
+| Sprint 05 | Cadastro institucional hospitalar | Concluída |
+| Sprint 06 | Rede de referencia e comunicacao institucional | Concluída funcionalmente (aguardando merge) |
 | Sprint 07 | Episodios assistenciais | Pendente |
 | Sprint 08 | Mapa do hospital | Pendente |
 | Sprint 09 | Eventos do Episodio | Pendente |
@@ -164,14 +164,26 @@ Historico longitudinal, linha do tempo, evolucoes assistenciais, complementacao,
 
 ## Observacao sobre Sprint 05
 
-- Sprint 05 CONCLUIDA FUNCIONALMENTE (2026-07-15) na branch `sprint/05-cadastro-institucional`, criada a partir da main pos-merge da Sprint 04; aguardando merge posterior na main.
+- Sprint 05 CONCLUIDA (2026-07-15) na branch `sprint/05-cadastro-institucional`, criada a partir da main pos-merge da Sprint 04; INTEGRADA na main por merge `--no-ff` (f0dc8d3, 2026-07-16); a branch `sprint/05-cadastro-institucional` permanece preservada.
 - Objetivo entregue: estrutura institucional do hospital configuravel por instituicao — unidades (`hospital_units`), setores (`hospital_sectors`), leitos (`hospital_beds`) e recursos institucionais (`hospital_resources`) — como configuracao administrativa NAO clinica. Cadastro de recurso nao significa recurso utilizado; ocupacao de leito pertence a Sprint 08 e recursos assistenciais a Sprint 16.
 - Modelo multi-tenant garantido no banco: `organization_id`/`hospital_id` obrigatorios com FKs COMPOSTAS para `hospitals(id, organization_id)`; setor pertence a unidade do MESMO hospital e leito a setor do MESMO hospital (FKs compostas); triggers impedem criar filho sob pai inativo; codigo unico por hospital; nenhum DELETE (desativacao logica por status); referencia publica opaca `management_ref` em todas as tabelas (nenhum UUID interno em HTML/FormData).
 - Autorizacao: novas permissoes semanticas `hospital_structure.read`/`hospital_structure.manage` (escopos organization e hospital) mapeadas a organization_admin e hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para SETE booleanos (`can_read_structure`, `can_manage_structure`), preservando SECURITY INVOKER. NENHUMA funcao SECURITY DEFINER nova: leituras e mutacoes diretas sob o cliente autenticado com RLS fail-closed e grants minimos como barreira final (DEC-059).
 - Aplicacao: resolver `resolveActiveHospitalStructure()` (gate por canReadStructure, hospital exclusivamente do contexto ativo revalidado, aninhamento montado no servidor, referencias opacas somente para gestores, fail-closed); Server Actions de criacao e ativacao/desativacao com Zod estrito e enum fechado; pagina `/painel/admin/estrutura` com estados allowed/vazio/denied/absent/invalid/error e confirmacao explicita inline; painel com link "Estrutura do hospital" condicionado a canReadStructure.
 - Resultado validado da Sprint 05: 508 testes unitarios e 341 verificacoes pgTAP aprovados (76 novas no teste 011; testes 001 e suites 04A/04B atualizados legitimamente); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 28 verificacoes) aprovado com fixtures integralmente removidas e zero orfaos.
 - DIFERIDOS com registro (DEC-059): edicao de nome/descricao de itens; trilha de auditoria transacional para mutacoes de estrutura (autoria e timestamps registrados; reavaliacao na Sprint 20); cascata de desativacao; tipologia avancada de leitos/recursos; leitura da estrutura por papeis assistenciais.
-- Sprint 06 NAO foi iniciada.
+
+## Observacao sobre Sprint 06
+
+- Sprint 06 CONCLUIDA FUNCIONALMENTE (2026-08-17) na branch `sprint/06-rede-referencia-comunicacao`, criada a partir da main pos-merge da Sprint 05; aguardando merge posterior na main.
+- Objetivo entregue: rede de referencia e comunicacao institucional configuravel por hospital — unidades de referencia externas (`external_facilities`), canais de comunicacao (`communication_channels`) e fluxos configurados de encaminhamento/transferencia/retorno (`referral_pathways`) — como configuracao administrativa NAO clinica. Fluxo CONFIGURADO nao significa encaminhamento EXECUTADO; canal CONFIGURADO nao significa comunicacao REALIZADA; encaminhamento/transferencia/contrarreferencia reais pertencem as sprints assistenciais (07+) e historico longitudinal a Sprint 13.
+- Modelo multi-tenant garantido no banco: `organization_id`/`hospital_id` obrigatorios com FKs COMPOSTAS para `hospitals(id, organization_id)`; unidade e canal de um fluxo pertencem obrigatoriamente ao MESMO hospital do fluxo (FKs compostas adicionais); trigger impede criar ou reativar fluxo apontando para unidade/canal inativos; hardening de integridade (migration incremental) bloqueia desativar unidade/canal com fluxo ativo dependente, sem cascata; nenhum DELETE (desativacao logica por status); referencia publica opaca `management_ref` em todas as tabelas.
+- Autorizacao: novas permissoes semanticas `referral_network.read`/`referral_network.manage` (escopos organization e hospital) mapeadas a organization_admin e hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para NOVE booleanos (`can_read_referral_network`, `can_manage_referral_network`), preservando SECURITY INVOKER. NENHUMA funcao SECURITY DEFINER nova (DEC-060).
+- Aplicacao: resolver `resolveActiveReferralNetwork()` (gate por canReadReferralNetwork, hospital exclusivamente do contexto ativo revalidado, referencias opacas somente para gestores, fail-closed); Server Actions de criacao e ativacao/desativacao com Zod estrito e enums fechados; pagina `/painel/admin/rede-referencia` com estados allowed/denied/absent/invalid/error e confirmacao explicita inline.
+- `management_ref` comprovadamente NAO concede autorizacao: E2E validou UPDATE direto via PostgREST com token real de usuario sem `referral_network.manage`, negado pela RLS mesmo com a referencia opaca correta. A autorizacao real permanece capability + contexto institucional + RLS.
+- Resultado validado da Sprint 06: 646 testes unitarios e 443 verificacoes pgTAP aprovados (102 novas no teste 012); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao) em duas rodadas — 40/41 na suite ampla e 16/16 na rodada targeted de hardening validada por reload completo — com fixtures de teste integralmente removidas.
+- Contaminacao local conhecida e documentada (nao regressao): fixtures E2E preexistentes no banco local (2 organizations, 3 hospitals, 6 profiles ficticios) fazem `000-baseline` e `003-sprint-03a-rls` falharem por contagem; `db:reset` nao foi executado no fechamento para preservar as fixtures reutilizadas pelo E2E.
+- DIFERIDOS com registro (DEC-060): edicao de nome/descricao de itens; trilha de auditoria transacional para mutacoes da rede (reavaliacao na Sprint 20); cascata de desativacao; integracao externa de regulacao.
+- Sprint 07 NAO foi iniciada.
 
 ## Observacao sobre Sprint 06 e Sprint 13
 
