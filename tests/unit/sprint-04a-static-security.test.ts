@@ -121,11 +121,12 @@ describe("Sprint 04A - capabilities.ts: invariantes de seguranca", () => {
     expect(full).not.toMatch(/\brole\b/);
   });
 
-  it("nao contem termos clinicos ou assistenciais", () => {
-    for (const term of CLINICAL_TERMS) {
-      expect(full).not.toMatch(term);
-    }
-  });
+  // Ate a Sprint 06 capabilities.ts nao tinha nenhum booleano de dominio
+  // clinico/assistencial. A Sprint 07 estende legitimamente o contrato com
+  // canReadPatients/canManagePatients/canReadCareEpisodes/
+  // canManageCareEpisodes/canReadClinicalNotes/canManageClinicalNotes,
+  // seguindo o mesmo padrao de extensao das Sprints 05/06; a garantia
+  // "nao contem termos clinicos" nao se aplica mais a este arquivo.
 });
 
 describe("Sprint 04A - capabilities.ts: origem do hospital", () => {
@@ -163,7 +164,7 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
     "}",
   );
 
-  it("HospitalCapabilities tem exatamente as nove capacidades camelCase", () => {
+  it("HospitalCapabilities tem exatamente as quinze capacidades camelCase", () => {
     for (const cap of [
       "canReadHospital",
       "canReadMemberships",
@@ -174,12 +175,19 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
       "canManageStructure",
       "canReadReferralNetwork",
       "canManageReferralNetwork",
+      "canReadPatients",
+      "canManagePatients",
+      "canReadCareEpisodes",
+      "canManageCareEpisodes",
+      "canReadClinicalNotes",
+      "canManageClinicalNotes",
     ]) {
       expect(capabilitiesType).toContain(cap);
     }
-    // Exatamente nove propriedades booleanas no tipo (Sprint 05 somou duas de
-    // estrutura; Sprint 06 somou duas de rede de referencia).
-    expect((capabilitiesType.match(/:\s*boolean/g) ?? []).length).toBe(9);
+    // Exatamente quinze propriedades booleanas no tipo (Sprint 05 somou duas
+    // de estrutura; Sprint 06 somou duas de rede de referencia; Sprint 07
+    // somou seis do nucleo clinico).
+    expect((capabilitiesType.match(/:\s*boolean/g) ?? []).length).toBe(15);
   });
 
   it("HospitalCapabilitiesResult preserva somente os quatro estados", () => {
@@ -189,7 +197,7 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
     expect(states).toEqual(new Set(["active", "absent", "invalid", "error"]));
   });
 
-  it("o schema da linha usa .strict() com os nove campos snake_case", () => {
+  it("o schema da linha usa .strict() com os quinze campos snake_case", () => {
     const schema = sliceBody(full, "capabilitiesRowSchema", "capabilitiesResponseSchema");
     for (const field of [
       "can_read_hospital",
@@ -201,10 +209,16 @@ describe("Sprint 04A - capabilities.ts: contrato e validacao", () => {
       "can_manage_structure",
       "can_read_referral_network",
       "can_manage_referral_network",
+      "can_read_patients",
+      "can_manage_patients",
+      "can_read_care_episodes",
+      "can_manage_care_episodes",
+      "can_read_clinical_notes",
+      "can_manage_clinical_notes",
     ]) {
       expect(schema).toContain(field);
     }
-    expect((schema.match(/z\.boolean\(\)/g) ?? []).length).toBe(9);
+    expect((schema.match(/z\.boolean\(\)/g) ?? []).length).toBe(15);
     expect(schema).toMatch(/\.strict\(\)/);
   });
 
@@ -332,7 +346,7 @@ describe("Sprint 04A - tipos gerados", () => {
     expect(types).toMatch(/Args:\s*\{\s*target_hospital_id:\s*string\s*\}/);
   });
 
-  it("Returns e array com exatamente os nove booleanos snake_case e sem string", () => {
+  it("Returns e array com exatamente os quinze booleanos snake_case e sem string", () => {
     const fnBlock = sliceBody(types, "get_effective_hospital_capabilities:", "}[]");
     const returnsBlock = fnBlock.slice(fnBlock.indexOf("Returns: {"));
     for (const field of [
@@ -345,10 +359,16 @@ describe("Sprint 04A - tipos gerados", () => {
       "can_manage_structure",
       "can_read_referral_network",
       "can_manage_referral_network",
+      "can_read_patients",
+      "can_manage_patients",
+      "can_read_care_episodes",
+      "can_manage_care_episodes",
+      "can_read_clinical_notes",
+      "can_manage_clinical_notes",
     ]) {
       expect(returnsBlock).toContain(field);
     }
-    expect((returnsBlock.match(/:\s*boolean/g) ?? []).length).toBe(9);
+    expect((returnsBlock.match(/:\s*boolean/g) ?? []).length).toBe(15);
     expect(returnsBlock).not.toMatch(/:\s*string/);
     expect(types).toMatch(/Returns:\s*\{[\s\S]*?\}\[\]/);
   });

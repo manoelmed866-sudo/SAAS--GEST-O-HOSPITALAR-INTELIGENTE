@@ -84,6 +84,244 @@ export type Database = {
           },
         ]
       }
+      care_episodes: {
+        Row: {
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          opened_at: string
+          opened_by: string | null
+          organization_id: string
+          patient_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          opened_at?: string
+          opened_by?: string | null
+          organization_id: string
+          patient_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          opened_at?: string
+          opened_by?: string | null
+          organization_id?: string
+          patient_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "care_episodes_closed_by_fkey"
+            columns: ["closed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "care_episodes_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "care_episodes_opened_by_fkey"
+            columns: ["opened_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "care_episodes_patient_hospital_fk"
+            columns: ["patient_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "hospital_patients"
+            referencedColumns: ["id", "hospital_id"]
+          },
+        ]
+      }
+      clinical_note_addenda: {
+        Row: {
+          clinical_note_id: string
+          content: string
+          created_at: string
+          created_by: string | null
+          episode_id: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          organization_id: string
+          patient_id: string
+        }
+        Insert: {
+          clinical_note_id: string
+          content: string
+          created_at?: string
+          created_by?: string | null
+          episode_id: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          organization_id: string
+          patient_id: string
+        }
+        Update: {
+          clinical_note_id?: string
+          content?: string
+          created_at?: string
+          created_by?: string | null
+          episode_id?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          organization_id?: string
+          patient_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_note_addenda_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_note_addenda_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "clinical_note_addenda_note_patient_episode_hospital_fk"
+            columns: [
+              "clinical_note_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "clinical_notes"
+            referencedColumns: ["id", "patient_id", "episode_id", "hospital_id"]
+          },
+        ]
+      }
+      clinical_notes: {
+        Row: {
+          assessment: string | null
+          content: string | null
+          created_at: string
+          created_by: string | null
+          discipline: string
+          episode_id: string
+          finalized_at: string | null
+          finalized_by: string | null
+          format: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          note_kind: string
+          objective: string | null
+          organization_id: string
+          patient_id: string
+          plan: string | null
+          status: string
+          subjective: string | null
+          updated_at: string
+        }
+        Insert: {
+          assessment?: string | null
+          content?: string | null
+          created_at?: string
+          created_by?: string | null
+          discipline: string
+          episode_id: string
+          finalized_at?: string | null
+          finalized_by?: string | null
+          format: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          note_kind: string
+          objective?: string | null
+          organization_id: string
+          patient_id: string
+          plan?: string | null
+          status?: string
+          subjective?: string | null
+          updated_at?: string
+        }
+        Update: {
+          assessment?: string | null
+          content?: string | null
+          created_at?: string
+          created_by?: string | null
+          discipline?: string
+          episode_id?: string
+          finalized_at?: string | null
+          finalized_by?: string | null
+          format?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          note_kind?: string
+          objective?: string | null
+          organization_id?: string
+          patient_id?: string
+          plan?: string | null
+          status?: string
+          subjective?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_notes_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_notes_episode_patient_hospital_fk"
+            columns: ["episode_id", "patient_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "care_episodes"
+            referencedColumns: ["id", "patient_id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "clinical_notes_finalized_by_fkey"
+            columns: ["finalized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_notes_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       communication_channels: {
         Row: {
           code: string
@@ -380,6 +618,63 @@ export type Database = {
             columns: ["organization_membership_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "organization_memberships"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      hospital_patients: {
+        Row: {
+          birth_date: string | null
+          created_at: string
+          created_by: string | null
+          full_name: string
+          hospital_id: string
+          id: string
+          local_record_number: string | null
+          management_ref: string
+          organization_id: string
+          preferred_name: string | null
+          updated_at: string
+        }
+        Insert: {
+          birth_date?: string | null
+          created_at?: string
+          created_by?: string | null
+          full_name: string
+          hospital_id: string
+          id?: string
+          local_record_number?: string | null
+          management_ref?: string
+          organization_id: string
+          preferred_name?: string | null
+          updated_at?: string
+        }
+        Update: {
+          birth_date?: string | null
+          created_at?: string
+          created_by?: string | null
+          full_name?: string
+          hospital_id?: string
+          id?: string
+          local_record_number?: string | null
+          management_ref?: string
+          organization_id?: string
+          preferred_name?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hospital_patients_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hospital_patients_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
             referencedColumns: ["id", "organization_id"]
           },
         ]
@@ -1038,12 +1333,18 @@ export type Database = {
       get_effective_hospital_capabilities: {
         Args: { target_hospital_id: string }
         Returns: {
+          can_manage_care_episodes: boolean
+          can_manage_clinical_notes: boolean
           can_manage_memberships: boolean
+          can_manage_patients: boolean
           can_manage_referral_network: boolean
           can_manage_structure: boolean
           can_read_audit: boolean
+          can_read_care_episodes: boolean
+          can_read_clinical_notes: boolean
           can_read_hospital: boolean
           can_read_memberships: boolean
+          can_read_patients: boolean
           can_read_referral_network: boolean
           can_read_structure: boolean
           can_switch_context: boolean
@@ -1200,3 +1501,4 @@ export const Constants = {
     Enums: {},
   },
 } as const
+

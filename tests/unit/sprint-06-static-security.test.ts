@@ -290,10 +290,14 @@ describe("Sprint 06 - capacidades efetivas", () => {
     );
   });
 
-  it("o schema do resolver de capacidades e estrito e valida nove booleanos", () => {
+  it("o schema do resolver de capacidades e estrito e ainda valida os dois booleanos da Sprint 06", () => {
     expect(capabilities).toMatch(/\.strict\(\)/);
     const booleans = capabilities.match(/can_[a-z_]+: z\.boolean\(\)/g) ?? [];
-    expect(booleans).toHaveLength(9);
+    // A partir da Sprint 07 o schema cresce para quinze booleanos (seis novos
+    // do nucleo clinico); esta suite verifica apenas que os dois desta sprint
+    // continuam presentes, sem fixar o total (fixado em
+    // sprint-04a-static-security.test.ts, que evolui a cada sprint).
+    expect(booleans.length).toBeGreaterThanOrEqual(9);
     expect(capabilities).toContain("can_read_referral_network: z.boolean()");
     expect(capabilities).toContain("can_manage_referral_network: z.boolean()");
   });
