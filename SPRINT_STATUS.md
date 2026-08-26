@@ -15,7 +15,7 @@ As sprints constroem progressivamente a Visao Funcional Completa. A Primeira Ver
 | Sprint 04 | Administracao, governanca e design system autenticado inicial | Concluída |
 | Sprint 05 | Cadastro institucional hospitalar | Concluída |
 | Sprint 06 | Rede de referencia e comunicacao institucional | Concluída funcionalmente (aguardando merge) |
-| Sprint 07 | Episodios assistenciais | Pendente |
+| Sprint 07 | Episodios assistenciais | Concluída funcionalmente (aguardando merge) |
 | Sprint 08 | Mapa do hospital | Pendente |
 | Sprint 09 | Eventos do Episodio | Pendente |
 | Sprint 10 | Formularios dinamicos | Pendente |
@@ -184,6 +184,17 @@ Historico longitudinal, linha do tempo, evolucoes assistenciais, complementacao,
 - Contaminacao local conhecida e documentada (nao regressao): fixtures E2E preexistentes no banco local (2 organizations, 3 hospitals, 6 profiles ficticios) fazem `000-baseline` e `003-sprint-03a-rls` falharem por contagem; `db:reset` nao foi executado no fechamento para preservar as fixtures reutilizadas pelo E2E.
 - DIFERIDOS com registro (DEC-060): edicao de nome/descricao de itens; trilha de auditoria transacional para mutacoes da rede (reavaliacao na Sprint 20); cascata de desativacao; integracao externa de regulacao.
 - Sprint 07 NAO foi iniciada.
+
+## Observacao sobre Sprint 07
+
+- Sprint 07 CONCLUIDA FUNCIONALMENTE (2026-08-26) na branch `sprint/07-paciente-episodios-evolucoes-clinicas`, criada a partir da main pos-merge da Sprint 06; aguardando merge posterior na main.
+- Objetivo entregue: nucleo clinico do hospital — cadastro minimo de paciente (`hospital_patients`), episodio assistencial (`care_episodes`) e evolucao clinica com adendos (`clinical_notes`, `clinical_note_addenda`) — preservando Paciente != Episodio != Evolucao != Resumo clinico (visao derivada, sem IA) em todo o modelo. Draft e editavel; finalizado e imutavel a partir do instante da finalizacao, garantido por trigger de banco (nao apenas UI).
+- Modelo multi-tenant garantido no banco: FKs compostas em cascata (episodio->paciente do mesmo hospital; evolucao->episodio+paciente+hospital; adendo->evolucao+paciente+episodio+hospital) tornam impossivel, por construcao, uma evolucao ou adendo divergir do paciente/episodio/hospital reais. `closed_at`/`closed_by`/`finalized_at`/`finalized_by` exclusivamente trigger-managed (nunca gravaveis pelo cliente). Nenhum DELETE fisico em nenhuma tabela.
+- Autorizacao: tres pares de permissoes semanticas `patients.*`/`care_episodes.*`/`clinical_notes.*` mapeadas a organization_admin/hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para QUINZE booleanos. NENHUMA funcao SECURITY DEFINER nova (DEC-061).
+- Resultado validado da Sprint 07: 695 testes unitarios e 533 verificacoes pgTAP (90 novas no teste 013, 100% aprovado); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 21/21 verificacoes) cobrindo cadastro de paciente, multiplos episodios, evolucao SOAP com rascunho editavel, fechamento bloqueado por pendencia, finalizacao imutavel, adendo e resumo clinico.
+- Pendencia registrada: cobertura E2E de RBAC por papel (auditor/member) e isolamento cross-tenant em navegador real ficou de fora desta sprint por falta de autorizacao para redefinir senha dos demais usuarios ficticios; coberta equivalentemente pelo pgTAP 013 (isolamento hospitalar/organizacional, member negado, auditor leitura-apenas, sem bypass de platform_admin).
+- DIFERIDOS com registro (DEC-061): RBAC clinico proprio por categoria profissional e validacao de credencial (discipline classifica, nao credencia); edicao de dados do paciente; trilha de auditoria transacional para mutacoes clinicas (reavaliacao na Sprint 20).
+- Sprint 08 NAO foi iniciada.
 
 ## Observacao sobre Sprint 06 e Sprint 13
 

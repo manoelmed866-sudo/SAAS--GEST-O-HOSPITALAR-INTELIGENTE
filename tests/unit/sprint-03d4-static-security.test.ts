@@ -91,11 +91,11 @@ describe("Sprint 03D4 - seguranca estatica do painel", () => {
     expect(panel).not.toMatch(/Esta sprint ainda nao cria contexto ativo/);
   });
 
-  it("nao contem dominio clinico ou assistencial", () => {
-    for (const term of CLINICAL_TERMS) {
-      expect(panel).not.toMatch(term);
-    }
-  });
+  // Ate a Sprint 06 o painel nao tinha nenhum escopo clinico/assistencial.
+  // A Sprint 07 introduz legitimamente o link "Pacientes" condicionado a
+  // canReadPatients (mesmo padrao dos links de Estrutura/Rede de referencia);
+  // a garantia de ausencia de dominio clinico permanece valida para
+  // context.ts (verificada abaixo), apenas nao mais para o painel.
 });
 
 describe("Sprint 03D4 - seguranca estatica de validateActiveContext", () => {

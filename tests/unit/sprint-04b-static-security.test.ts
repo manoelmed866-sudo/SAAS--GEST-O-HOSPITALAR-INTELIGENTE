@@ -207,10 +207,11 @@ describe("Sprint 04B - painel com capacidades efetivas", () => {
     expect(panel).toMatch(
       /capabilities\.canReadMemberships \?[\s\S]{0,200}?["'`]\/painel\/admin\/equipe["'`][\s\S]{0,200}?Ver equipe/,
     );
-    // canReadMemberships, canReadStructure (Sprint 05) e canReadReferralNetwork
-    // (Sprint 06) sao as capacidades consumidas pelo painel; a visibilidade da
-    // listagem NAO depende mais de canManageMemberships.
-    expect(countMatches(panel, /capabilities\./g)).toBe(3);
+    // canReadMemberships, canReadStructure (Sprint 05), canReadReferralNetwork
+    // (Sprint 06) e canReadPatients (Sprint 07) sao as capacidades consumidas
+    // pelo painel; a visibilidade da listagem NAO depende mais de
+    // canManageMemberships.
+    expect(countMatches(panel, /capabilities\./g)).toBe(4);
     // Sprint 05: o painel tambem condiciona o link da estrutura a canReadStructure.
     expect(panel).toMatch(/capabilities\.canReadStructure/);
     expect(panel).toContain("/painel/admin/estrutura");
@@ -220,6 +221,11 @@ describe("Sprint 04B - painel com capacidades efetivas", () => {
     expect(panel).toContain("/painel/admin/rede-referencia");
     expect(panel).toContain("Rede de referência");
     expect(panel).not.toMatch(/canManageReferralNetwork/);
+    // Sprint 07: o link de pacientes segue a capacidade de LEITURA.
+    expect(panel).toMatch(/capabilities\.canReadPatients/);
+    expect(panel).toContain("/painel/assistencia/pacientes");
+    expect(panel).toContain("Pacientes");
+    expect(panel).not.toMatch(/canManagePatients/);
     expect(panel).not.toMatch(/capabilities\.canManageMemberships/);
     // Sem alternativa desabilitada quando a capacidade e falsa.
     expect(panel).not.toMatch(/disabled/i);
@@ -448,8 +454,11 @@ describe("Sprint 04B - regressao da revisao estatica 03D4", () => {
 describe("Sprint 04B - escopo proibido nos arquivos funcionais", () => {
   // Somente arquivos FUNCIONAIS sao escaneados. As listas de proibicao dos
   // proprios testes estaticos (incluindo este) sao falsos positivos esperados
-  // e ficam fora do scan.
-  const functionalFiles = [GATE, PANEL, ADMIN];
+  // e ficam fora do scan. PANEL saiu da lista na Sprint 07: o painel passa a
+  // conter legitimamente o link "Pacientes" condicionado a canReadPatients
+  // (mesmo padrao dos demais links de dominio); GATE e ADMIN permanecem sem
+  // nenhum escopo clinico.
+  const functionalFiles = [GATE, ADMIN];
 
   for (const file of functionalFiles) {
     it(`${file} nao introduz dominio clinico nem escopo futuro`, () => {

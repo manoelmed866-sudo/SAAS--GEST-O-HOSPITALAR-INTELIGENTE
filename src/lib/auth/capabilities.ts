@@ -33,6 +33,12 @@ export type HospitalCapabilities = {
   canManageStructure: boolean;
   canReadReferralNetwork: boolean;
   canManageReferralNetwork: boolean;
+  canReadPatients: boolean;
+  canManagePatients: boolean;
+  canReadCareEpisodes: boolean;
+  canManageCareEpisodes: boolean;
+  canReadClinicalNotes: boolean;
+  canManageClinicalNotes: boolean;
 };
 
 export type ActiveHospitalCapabilities = {
@@ -50,9 +56,10 @@ export type HospitalCapabilitiesResult =
   | { status: "invalid" }
   | { status: "error" };
 
-// Schema estrito da linha devolvida pela RPC: exatamente nove booleanos, sem
-// propriedades adicionais (Sprint 05 adiciona os dois booleanos de estrutura;
-// Sprint 06 adiciona os dois booleanos da rede de referencia).
+// Schema estrito da linha devolvida pela RPC: exatamente quinze booleanos,
+// sem propriedades adicionais (Sprint 05 adiciona os dois booleanos de
+// estrutura; Sprint 06 adiciona os dois da rede de referencia; Sprint 07
+// adiciona os seis do nucleo clinico: pacientes, episodios e evolucoes).
 const capabilitiesRowSchema = z
   .object({
     can_read_hospital: z.boolean(),
@@ -64,6 +71,12 @@ const capabilitiesRowSchema = z
     can_manage_structure: z.boolean(),
     can_read_referral_network: z.boolean(),
     can_manage_referral_network: z.boolean(),
+    can_read_patients: z.boolean(),
+    can_manage_patients: z.boolean(),
+    can_read_care_episodes: z.boolean(),
+    can_manage_care_episodes: z.boolean(),
+    can_read_clinical_notes: z.boolean(),
+    can_manage_clinical_notes: z.boolean(),
   })
   .strict();
 
@@ -111,6 +124,12 @@ export async function resolveActiveHospitalCapabilities(): Promise<HospitalCapab
       canManageStructure: row.can_manage_structure,
       canReadReferralNetwork: row.can_read_referral_network,
       canManageReferralNetwork: row.can_manage_referral_network,
+      canReadPatients: row.can_read_patients,
+      canManagePatients: row.can_manage_patients,
+      canReadCareEpisodes: row.can_read_care_episodes,
+      canManageCareEpisodes: row.can_manage_care_episodes,
+      canReadClinicalNotes: row.can_read_clinical_notes,
+      canManageClinicalNotes: row.can_manage_clinical_notes,
     },
   };
 }

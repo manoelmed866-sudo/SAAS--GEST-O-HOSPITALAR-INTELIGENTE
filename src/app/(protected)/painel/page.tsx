@@ -99,6 +99,11 @@ export default async function PanelPage() {
                     Rede de referência
                   </Link>
                 ) : null}
+                {context.capabilities.canReadPatients ? (
+                  <Link className="button" href="/painel/assistencia/pacientes">
+                    Pacientes
+                  </Link>
+                ) : null}
               </>
             ) : null}
 

@@ -37,6 +37,12 @@ const ALL_FALSE_ROW = {
   can_manage_structure: false,
   can_read_referral_network: false,
   can_manage_referral_network: false,
+  can_read_patients: false,
+  can_manage_patients: false,
+  can_read_care_episodes: false,
+  can_manage_care_episodes: false,
+  can_read_clinical_notes: false,
+  can_manage_clinical_notes: false,
 };
 
 const ALL_TRUE_ROW = {
@@ -49,6 +55,12 @@ const ALL_TRUE_ROW = {
   can_manage_structure: true,
   can_read_referral_network: true,
   can_manage_referral_network: true,
+  can_read_patients: true,
+  can_manage_patients: true,
+  can_read_care_episodes: true,
+  can_manage_care_episodes: true,
+  can_read_clinical_notes: true,
+  can_manage_clinical_notes: true,
 };
 
 function mockActiveContext() {
@@ -74,7 +86,7 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
     vi.clearAllMocks();
   });
 
-  it("mapeia nove false", async () => {
+  it("mapeia quinze false", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_FALSE_ROW], error: null });
     const resolve = await importResolver();
@@ -94,11 +106,17 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageStructure: false,
         canReadReferralNetwork: false,
         canManageReferralNetwork: false,
+        canReadPatients: false,
+        canManagePatients: false,
+        canReadCareEpisodes: false,
+        canManageCareEpisodes: false,
+        canReadClinicalNotes: false,
+        canManageClinicalNotes: false,
       },
     });
   });
 
-  it("mapeia nove true", async () => {
+  it("mapeia quinze true", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_TRUE_ROW], error: null });
     const resolve = await importResolver();
@@ -118,6 +136,12 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageStructure: true,
         canReadReferralNetwork: true,
         canManageReferralNetwork: true,
+        canReadPatients: true,
+        canManagePatients: true,
+        canReadCareEpisodes: true,
+        canManageCareEpisodes: true,
+        canReadClinicalNotes: true,
+        canManageClinicalNotes: true,
       },
     });
   });
@@ -136,6 +160,12 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_manage_structure: false,
           can_read_referral_network: true,
           can_manage_referral_network: false,
+          can_read_patients: true,
+          can_manage_patients: false,
+          can_read_care_episodes: true,
+          can_manage_care_episodes: false,
+          can_read_clinical_notes: true,
+          can_manage_clinical_notes: false,
         },
       ],
       error: null,
@@ -157,6 +187,12 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageStructure: false,
         canReadReferralNetwork: true,
         canManageReferralNetwork: false,
+        canReadPatients: true,
+        canManagePatients: false,
+        canReadCareEpisodes: true,
+        canManageCareEpisodes: false,
+        canReadClinicalNotes: true,
+        canManageClinicalNotes: false,
       },
     });
   });
@@ -175,6 +211,12 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_manage_structure: false,
           can_read_referral_network: true,
           can_manage_referral_network: false,
+          can_read_patients: true,
+          can_manage_patients: false,
+          can_read_care_episodes: true,
+          can_manage_care_episodes: false,
+          can_read_clinical_notes: true,
+          can_manage_clinical_notes: false,
         },
       ],
       error: null,
@@ -193,6 +235,12 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
     expect(result.capabilities.canSwitchContext).toBe(false);
     expect(result.capabilities.canReadStructure).toBe(true);
     expect(result.capabilities.canManageStructure).toBe(false);
+    expect(result.capabilities.canReadPatients).toBe(true);
+    expect(result.capabilities.canManagePatients).toBe(false);
+    expect(result.capabilities.canReadCareEpisodes).toBe(true);
+    expect(result.capabilities.canManageCareEpisodes).toBe(false);
+    expect(result.capabilities.canReadClinicalNotes).toBe(true);
+    expect(result.capabilities.canManageClinicalNotes).toBe(false);
   });
 
   it("devolve exatamente o ActiveContext revalidado", async () => {
