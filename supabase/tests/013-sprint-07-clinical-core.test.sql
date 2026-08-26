@@ -218,8 +218,8 @@ select is(
     where n.nspname = 'public'
       and p.proname = 'get_effective_hospital_capabilities'
   ),
-  16,
-  'a funcao de capacidades devolve quinze colunas alem do argumento'
+  18,
+  'a funcao de capacidades devolve dezessete colunas alem do argumento (Sprint 08 somou duas)'
 );
 
 select is(

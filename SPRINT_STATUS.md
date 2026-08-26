@@ -15,8 +15,8 @@ As sprints constroem progressivamente a Visao Funcional Completa. A Primeira Ver
 | Sprint 04 | Administracao, governanca e design system autenticado inicial | Concluída |
 | Sprint 05 | Cadastro institucional hospitalar | Concluída |
 | Sprint 06 | Rede de referencia e comunicacao institucional | Concluída funcionalmente (aguardando merge) |
-| Sprint 07 | Episodios assistenciais | Concluída funcionalmente (aguardando merge) |
-| Sprint 08 | Mapa do hospital | Pendente |
+| Sprint 07 | Episodios assistenciais | Concluída |
+| Sprint 08 | Mapa do hospital | Concluída funcionalmente (aguardando merge) |
 | Sprint 09 | Eventos do Episodio | Pendente |
 | Sprint 10 | Formularios dinamicos | Pendente |
 | Sprint 11 | Protocolos institucionais | Pendente |
@@ -187,14 +187,24 @@ Historico longitudinal, linha do tempo, evolucoes assistenciais, complementacao,
 
 ## Observacao sobre Sprint 07
 
-- Sprint 07 CONCLUIDA FUNCIONALMENTE (2026-08-26) na branch `sprint/07-paciente-episodios-evolucoes-clinicas`, criada a partir da main pos-merge da Sprint 06; aguardando merge posterior na main.
+- Sprint 07 CONCLUIDA (2026-08-26) na branch `sprint/07-paciente-episodios-evolucoes-clinicas`, criada a partir da main pos-merge da Sprint 06; INTEGRADA na main por merge `--no-ff` (d3b8fe5, 2026-08-26); a branch `sprint/07-paciente-episodios-evolucoes-clinicas` permanece preservada.
 - Objetivo entregue: nucleo clinico do hospital — cadastro minimo de paciente (`hospital_patients`), episodio assistencial (`care_episodes`) e evolucao clinica com adendos (`clinical_notes`, `clinical_note_addenda`) — preservando Paciente != Episodio != Evolucao != Resumo clinico (visao derivada, sem IA) em todo o modelo. Draft e editavel; finalizado e imutavel a partir do instante da finalizacao, garantido por trigger de banco (nao apenas UI).
 - Modelo multi-tenant garantido no banco: FKs compostas em cascata (episodio->paciente do mesmo hospital; evolucao->episodio+paciente+hospital; adendo->evolucao+paciente+episodio+hospital) tornam impossivel, por construcao, uma evolucao ou adendo divergir do paciente/episodio/hospital reais. `closed_at`/`closed_by`/`finalized_at`/`finalized_by` exclusivamente trigger-managed (nunca gravaveis pelo cliente). Nenhum DELETE fisico em nenhuma tabela.
 - Autorizacao: tres pares de permissoes semanticas `patients.*`/`care_episodes.*`/`clinical_notes.*` mapeadas a organization_admin/hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para QUINZE booleanos. NENHUMA funcao SECURITY DEFINER nova (DEC-061).
 - Resultado validado da Sprint 07: 695 testes unitarios e 533 verificacoes pgTAP (90 novas no teste 013, 100% aprovado); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 21/21 verificacoes) cobrindo cadastro de paciente, multiplos episodios, evolucao SOAP com rascunho editavel, fechamento bloqueado por pendencia, finalizacao imutavel, adendo e resumo clinico.
 - Pendencia registrada: cobertura E2E de RBAC por papel (auditor/member) e isolamento cross-tenant em navegador real ficou de fora desta sprint por falta de autorizacao para redefinir senha dos demais usuarios ficticios; coberta equivalentemente pelo pgTAP 013 (isolamento hospitalar/organizacional, member negado, auditor leitura-apenas, sem bypass de platform_admin).
 - DIFERIDOS com registro (DEC-061): RBAC clinico proprio por categoria profissional e validacao de credencial (discipline classifica, nao credencia); edicao de dados do paciente; trilha de auditoria transacional para mutacoes clinicas (reavaliacao na Sprint 20).
-- Sprint 08 NAO foi iniciada.
+
+## Observacao sobre Sprint 08
+
+- Sprint 08 CONCLUIDA FUNCIONALMENTE (2026-08-26) na branch `sprint/08-ocupacao-movimentacao-assistencial`, criada a partir da main pos-merge da Sprint 07; aguardando merge posterior na main.
+- Objetivo entregue: conexao entre o episodio assistencial (Sprint 07) e a estrutura fisica hospitalar (Sprint 05) atraves da ocupacao de leito (`bed_occupancies`) como fato operacional temporal, preservando Leito cadastrado != leito ocupado, Episodio != ocupacao e Movimentacao != evolucao clinica em todo o modelo. `hospital_beds.status` continua significando apenas active/inactive; LIVRE/OCUPADO e sempre derivado de `bed_occupancies`.
+- Modelo multi-tenant garantido no banco: FKs compostas (ocupacao->episodio do mesmo hospital; ocupacao->leito do mesmo hospital) tornam impossivel, por construcao, uma ocupacao divergir do hospital real; dois indices unicos parciais (`where ended_at is null`) garantem que um leito nunca tem duas ocupacoes ativas e que um episodio nunca ocupa dois leitos ativos, e sao o que torna a transferencia atomica. RPC `transfer_episode_bed` (SECURITY INVOKER, nunca DEFINER) encerra a origem e abre o destino numa unica operacao. `ended_by` exclusivamente trigger-managed. Nenhum DELETE fisico.
+- Autorizacao: um par de permissoes semanticas `bed_occupancy.read`/`bed_occupancy.manage` mapeado a organization_admin/hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para DEZESSETE booleanos. NENHUMA funcao SECURITY DEFINER nova (DEC-062).
+- Resultado validado da Sprint 08: 754 testes unitarios e 588 verificacoes pgTAP (55 novas no teste 014, 100% aprovado); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 18/18 verificacoes) cobrindo criacao de estrutura minima, atribuicao de leito, mapa e resumo refletindo ocupacao, transferencia atomica e liberacao com historico preservado.
+- Pendencia registrada: cobertura E2E de RBAC por papel e isolamento cross-tenant em navegador real ficou de fora desta sprint pela mesma razao da Sprint 07 (senha dos demais usuarios ficticios desconhecida); coberta equivalentemente pelo pgTAP 014.
+- DIFERIDOS com registro (DEC-062): encerramento automatico de ocupacao ao fechar o episodio (sem cascata, deliberado); historico de ocupacao por leito (cross-episodio); linha do tempo unificada (Sprint 09).
+- Sprint 09 NAO foi iniciada.
 
 ## Observacao sobre Sprint 06 e Sprint 13
 

@@ -208,10 +208,10 @@ describe("Sprint 04B - painel com capacidades efetivas", () => {
       /capabilities\.canReadMemberships \?[\s\S]{0,200}?["'`]\/painel\/admin\/equipe["'`][\s\S]{0,200}?Ver equipe/,
     );
     // canReadMemberships, canReadStructure (Sprint 05), canReadReferralNetwork
-    // (Sprint 06) e canReadPatients (Sprint 07) sao as capacidades consumidas
-    // pelo painel; a visibilidade da listagem NAO depende mais de
-    // canManageMemberships.
-    expect(countMatches(panel, /capabilities\./g)).toBe(4);
+    // (Sprint 06), canReadPatients (Sprint 07) e canReadBedOccupancy
+    // (Sprint 08) sao as capacidades consumidas pelo painel; a visibilidade
+    // da listagem NAO depende mais de canManageMemberships.
+    expect(countMatches(panel, /capabilities\./g)).toBe(5);
     // Sprint 05: o painel tambem condiciona o link da estrutura a canReadStructure.
     expect(panel).toMatch(/capabilities\.canReadStructure/);
     expect(panel).toContain("/painel/admin/estrutura");
@@ -226,6 +226,11 @@ describe("Sprint 04B - painel com capacidades efetivas", () => {
     expect(panel).toContain("/painel/assistencia/pacientes");
     expect(panel).toContain("Pacientes");
     expect(panel).not.toMatch(/canManagePatients/);
+    // Sprint 08: o link de ocupacao segue a capacidade de LEITURA.
+    expect(panel).toMatch(/capabilities\.canReadBedOccupancy/);
+    expect(panel).toContain("/painel/assistencia/ocupacao");
+    expect(panel).toContain("Ocupação");
+    expect(panel).not.toMatch(/canManageBedOccupancy/);
     expect(panel).not.toMatch(/capabilities\.canManageMemberships/);
     // Sem alternativa desabilitada quando a capacidade e falsa.
     expect(panel).not.toMatch(/disabled/i);
