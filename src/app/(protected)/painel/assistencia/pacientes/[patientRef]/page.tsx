@@ -2,6 +2,11 @@ import Link from "next/link";
 import { logoutAction } from "@/app/(auth)/actions";
 import { requirePortalAccess } from "@/lib/auth/access";
 import {
+  type BedLocation,
+  resolveEpisodeOccupancy,
+  resolveHospitalAvailableBeds,
+} from "@/lib/auth/bed-occupancy";
+import {
   type EpisodeStatus,
   resolvePatientEpisodes,
 } from "@/lib/auth/care-episodes";
@@ -13,6 +18,7 @@ import {
 import { resolveActivePatientDetail } from "@/lib/auth/patients";
 import { CreateCareEpisodeForm, EpisodeCloseControl } from "./episode-controls";
 import { CreateClinicalNoteForm } from "./clinical-note-form";
+import { AssignBedForm, ReleaseBedControl, TransferBedForm } from "./occupancy-controls";
 
 // Sprint 07 - Pagina do paciente: resumo, evolucoes, episodios e dados
 //
@@ -221,11 +227,13 @@ export default async function PatientDetailPage({
           </Link>
         </nav>
 
-        {activeTab === "resumo" ? await renderSummaryTab(patientRef) : null}
+        {activeTab === "resumo" ? await renderSummaryTab(patientRef, currentEpisode) : null}
         {activeTab === "evolucoes"
           ? await renderNotesTab(patientRef, currentEpisode, canManagePatient)
           : null}
-        {activeTab === "episodios" ? renderEpisodesTab(episodes, patientRef, canManageEpisodes) : null}
+        {activeTab === "episodios"
+          ? await renderEpisodesTab(episodes, patientRef, canManageEpisodes)
+          : null}
         {activeTab === "dados" ? renderDataTab(patient) : null}
 
         <StateActions />
@@ -234,21 +242,60 @@ export default async function PatientDetailPage({
   );
 }
 
-async function renderSummaryTab(patientRef: string) {
+function renderLocationSection(current: BedLocation | null) {
+  return (
+    <div>
+      <h3>Localização atual</h3>
+      {current === null ? (
+        <p>Sem leito atribuído.</p>
+      ) : (
+        <p>
+          {current.unitDisplayName} · {current.sectorDisplayName} · {current.bedDisplayName} · desde{" "}
+          {formatDateTime(current.startedAt)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+async function renderSummaryTab(
+  patientRef: string,
+  currentEpisode: { managementRef: string; status: EpisodeStatus } | null,
+) {
+  const occupancyResult =
+    currentEpisode !== null ? await resolveEpisodeOccupancy(currentEpisode.managementRef) : null;
+  const currentLocation =
+    occupancyResult !== null && occupancyResult.status === "allowed" ? occupancyResult.current : null;
+  const locationSection =
+    occupancyResult !== null && occupancyResult.status === "allowed"
+      ? renderLocationSection(currentLocation)
+      : null;
+
   const summaryResult = await resolvePatientClinicalSummary(patientRef);
 
   if (summaryResult.status !== "allowed") {
-    return <p>Resumo clínico indisponível.</p>;
+    return (
+      <div>
+        {locationSection}
+        <p>Resumo clínico indisponível.</p>
+      </div>
+    );
   }
 
   const { summary } = summaryResult;
 
   if (summary.currentEpisode === null) {
-    return <p>Sem episódio assistencial para resumir.</p>;
+    return (
+      <div>
+        {locationSection}
+        <p>Sem episódio assistencial para resumir.</p>
+      </div>
+    );
   }
 
   return (
     <div>
+      {locationSection}
       <h3>Atividade do episódio</h3>
       <p>
         {EPISODE_STATUS_LABEL[summary.currentEpisode.status]} · aberto em{" "}
@@ -358,7 +405,28 @@ async function renderNotesTab(
   );
 }
 
-function renderEpisodesTab(
+function renderMovementHistory(history: BedLocation[]) {
+  if (history.length === 0) {
+    return null;
+  }
+
+  return (
+    <div>
+      <h4>Movimentações</h4>
+      <ul className="referral-list">
+        {history.map((entry) => (
+          <li key={entry.managementRef}>
+            {entry.unitDisplayName} · {entry.sectorDisplayName} · {entry.bedDisplayName} ·{" "}
+            {formatDateTime(entry.startedAt)} até{" "}
+            {entry.endedAt !== null ? formatDateTime(entry.endedAt) : "atual"}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+async function renderEpisodesTab(
   episodes: { managementRef: string; status: EpisodeStatus; openedAt: string; closedAt: string | null; finalizedNoteCount: number; draftNoteCount: number }[],
   patientRef: string,
   canManageEpisodes: boolean,
@@ -367,24 +435,90 @@ function renderEpisodesTab(
     return <p>Nenhum episódio assistencial registrado para este paciente.</p>;
   }
 
+  const occupancyByEpisodeRef = new Map<
+    string,
+    { current: BedLocation | null; history: BedLocation[] }
+  >();
+
+  await Promise.all(
+    episodes.map(async (episode) => {
+      const occupancyResult = await resolveEpisodeOccupancy(episode.managementRef);
+      if (occupancyResult.status === "allowed") {
+        occupancyByEpisodeRef.set(episode.managementRef, {
+          current: occupancyResult.current,
+          history: occupancyResult.history,
+        });
+      }
+    }),
+  );
+
+  const hasOpenEpisodeWithoutBed = episodes.some(
+    (episode) =>
+      episode.status === "open" &&
+      occupancyByEpisodeRef.get(episode.managementRef)?.current == null,
+  );
+  const hasOpenEpisodeWithBed = episodes.some(
+    (episode) =>
+      episode.status === "open" &&
+      occupancyByEpisodeRef.get(episode.managementRef)?.current != null,
+  );
+
+  const availableBedsResult =
+    canManageEpisodes && (hasOpenEpisodeWithoutBed || hasOpenEpisodeWithBed)
+      ? await resolveHospitalAvailableBeds()
+      : null;
+  const availableBeds =
+    availableBedsResult !== null && availableBedsResult.status === "allowed"
+      ? availableBedsResult.beds
+      : [];
+
   return (
     <ul className="referral-list">
-      {episodes.map((episode, index) => (
-        <li className="referral-item" key={episode.managementRef}>
-          <span className="referral-item__name">Episódio {episodes.length - index}</span>{" "}
-          <span>{EPISODE_STATUS_LABEL[episode.status]}</span>
-          <p>
-            {formatDateTime(episode.openedAt)}
-            {episode.closedAt !== null ? ` → ${formatDateTime(episode.closedAt)}` : ""}
-          </p>
-          <p>
-            Evoluções finalizadas: {episode.finalizedNoteCount} · rascunhos: {episode.draftNoteCount}
-          </p>
-          {canManageEpisodes && episode.status === "open" ? (
-            <EpisodeCloseControl episodeRef={episode.managementRef} patientRef={patientRef} />
-          ) : null}
-        </li>
-      ))}
+      {episodes.map((episode, index) => {
+        const occupancy = occupancyByEpisodeRef.get(episode.managementRef);
+
+        return (
+          <li className="referral-item" key={episode.managementRef}>
+            <span className="referral-item__name">Episódio {episodes.length - index}</span>{" "}
+            <span>{EPISODE_STATUS_LABEL[episode.status]}</span>
+            <p>
+              {formatDateTime(episode.openedAt)}
+              {episode.closedAt !== null ? ` → ${formatDateTime(episode.closedAt)}` : ""}
+            </p>
+            <p>
+              Evoluções finalizadas: {episode.finalizedNoteCount} · rascunhos: {episode.draftNoteCount}
+            </p>
+            {canManageEpisodes && episode.status === "open" ? (
+              <EpisodeCloseControl episodeRef={episode.managementRef} patientRef={patientRef} />
+            ) : null}
+
+            {occupancy !== undefined ? (
+              <>
+                {renderLocationSection(occupancy.current)}
+                {episode.status === "open" && canManageEpisodes ? (
+                  occupancy.current === null ? (
+                    <AssignBedForm
+                      availableBeds={availableBeds}
+                      episodeRef={episode.managementRef}
+                      patientRef={patientRef}
+                    />
+                  ) : (
+                    <>
+                      <TransferBedForm
+                        availableBeds={availableBeds}
+                        episodeRef={episode.managementRef}
+                        patientRef={patientRef}
+                      />
+                      <ReleaseBedControl episodeRef={episode.managementRef} patientRef={patientRef} />
+                    </>
+                  )
+                ) : null}
+                {renderMovementHistory(occupancy.history)}
+              </>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }

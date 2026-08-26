@@ -104,6 +104,11 @@ export default async function PanelPage() {
                     Pacientes
                   </Link>
                 ) : null}
+                {context.capabilities.canReadBedOccupancy ? (
+                  <Link className="button" href="/painel/assistencia/ocupacao">
+                    Ocupação
+                  </Link>
+                ) : null}
               </>
             ) : null}
 

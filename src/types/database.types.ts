@@ -84,6 +84,87 @@ export type Database = {
           },
         ]
       }
+      bed_occupancies: {
+        Row: {
+          assigned_by: string | null
+          bed_id: string
+          created_at: string
+          ended_at: string | null
+          ended_by: string | null
+          episode_id: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          organization_id: string
+          started_at: string
+          updated_at: string
+        }
+        Insert: {
+          assigned_by?: string | null
+          bed_id: string
+          created_at?: string
+          ended_at?: string | null
+          ended_by?: string | null
+          episode_id: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          organization_id: string
+          started_at?: string
+          updated_at?: string
+        }
+        Update: {
+          assigned_by?: string | null
+          bed_id?: string
+          created_at?: string
+          ended_at?: string | null
+          ended_by?: string | null
+          episode_id?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          organization_id?: string
+          started_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bed_occupancies_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bed_occupancies_bed_hospital_fk"
+            columns: ["bed_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "hospital_beds"
+            referencedColumns: ["id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "bed_occupancies_ended_by_fkey"
+            columns: ["ended_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bed_occupancies_episode_hospital_fk"
+            columns: ["episode_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "care_episodes"
+            referencedColumns: ["id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "bed_occupancies_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       care_episodes: {
         Row: {
           closed_at: string | null
@@ -1333,6 +1414,7 @@ export type Database = {
       get_effective_hospital_capabilities: {
         Args: { target_hospital_id: string }
         Returns: {
+          can_manage_bed_occupancy: boolean
           can_manage_care_episodes: boolean
           can_manage_clinical_notes: boolean
           can_manage_memberships: boolean
@@ -1340,6 +1422,7 @@ export type Database = {
           can_manage_referral_network: boolean
           can_manage_structure: boolean
           can_read_audit: boolean
+          can_read_bed_occupancy: boolean
           can_read_care_episodes: boolean
           can_read_clinical_notes: boolean
           can_read_hospital: boolean
@@ -1368,6 +1451,29 @@ export type Database = {
           membership_status: string
           role_labels: string[]
         }[]
+      }
+      transfer_episode_bed: {
+        Args: { target_bed_id: string; target_episode_id: string }
+        Returns: {
+          assigned_by: string | null
+          bed_id: string
+          created_at: string
+          ended_at: string | null
+          ended_by: string | null
+          episode_id: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          organization_id: string
+          started_at: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "bed_occupancies"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
     }
     Enums: {
