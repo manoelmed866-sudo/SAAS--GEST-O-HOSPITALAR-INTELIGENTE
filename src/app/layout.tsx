@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { SiteFooter } from "@/components/layout/SiteFooter";
-import { SiteHeader } from "@/components/layout/SiteHeader";
+import { ConditionalSiteChrome } from "@/components/layout/ConditionalSiteChrome";
 import { getPublicConfig } from "@/config/public-config";
 import "./globals.css";
 
@@ -24,11 +23,9 @@ export default function RootLayout({
           Pular para o conteudo principal
         </a>
         <div className="site-shell">
-          <SiteHeader appName={publicConfig.appName} />
-          <main className="main-content" id="conteudo-principal">
+          <ConditionalSiteChrome appName={publicConfig.appName}>
             {children}
-          </main>
-          <SiteFooter />
+          </ConditionalSiteChrome>
         </div>
       </body>
     </html>
