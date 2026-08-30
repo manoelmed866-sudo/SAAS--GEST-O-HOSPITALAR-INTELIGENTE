@@ -110,15 +110,10 @@ describe("Sprint 09 - App Shell e workspace do paciente: superficie de seguranca
 describe("Sprint 09 - PatientSidebar: modulos futuros nunca viram link funcional", () => {
   const source = readStrippedTs(PATIENT_SIDEBAR);
 
-  it("os seis modulos futuros estao listados como desabilitados, nao como rota", () => {
-    for (const label of [
-      "Resultados de exames",
-      "Imagens",
-      "Prescrição",
-      "Pareceres",
-      "Sinais vitais",
-      "Documentos",
-    ]) {
+  it("os cinco modulos ainda futuros estao listados como desabilitados, nao como rota", () => {
+    // Sprint 10 ativou "Sinais vitais" (agora item ATIVO, com aba propria);
+    // os cinco modulos restantes permanecem "Em breve" nesta sprint.
+    for (const label of ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"]) {
       expect(source).toContain(label);
     }
     expect(source).toMatch(/FUTURE_ITEMS/);
@@ -130,7 +125,7 @@ describe("Sprint 09 - PatientSidebar: modulos futuros nunca viram link funcional
   });
 
   it("os itens ativos apontam para as abas ja implementadas (nenhuma rota nova quebrada)", () => {
-    for (const tab of ["resumo", "evolucoes", "movimentacoes", "episodios", "dados"]) {
+    for (const tab of ["resumo", "evolucoes", "sinais-vitais", "movimentacoes", "episodios", "dados"]) {
       expect(source).toContain(`"${tab}"`);
     }
   });

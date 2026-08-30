@@ -912,6 +912,10 @@ h1 {
   border-left-color: var(--text-muted);
 }
 
+.clinical-timeline__item[data-kind="vitals"] {
+  border-left-color: var(--danger);
+}
+
 .clinical-timeline__time {
   flex: none;
   width: 5.5rem;
@@ -1037,4 +1041,42 @@ h1 {
     flex-direction: row;
     flex-wrap: wrap;
   }
+}
+
+/* === Sprint 10 - Sinais vitais e monitorizacao clinica ========================= */
+
+.vital-sign-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vital-sign-values li {
+  font-size: 0.92rem;
+}
+
+.vital-sign-trend-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 32rem;
+  color: var(--accent);
+}
+
+.vital-sign-trend-line {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.vital-sign-trend-line--1 {
+  stroke: var(--danger);
+}
+
+.vital-sign-trend-legend {
+  margin: 0.4rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }

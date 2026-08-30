@@ -41,6 +41,8 @@ export type HospitalCapabilities = {
   canManageClinicalNotes: boolean;
   canReadBedOccupancy: boolean;
   canManageBedOccupancy: boolean;
+  canReadVitalSigns: boolean;
+  canManageVitalSigns: boolean;
 };
 
 export type ActiveHospitalCapabilities = {
@@ -58,11 +60,12 @@ export type HospitalCapabilitiesResult =
   | { status: "invalid" }
   | { status: "error" };
 
-// Schema estrito da linha devolvida pela RPC: exatamente dezessete
+// Schema estrito da linha devolvida pela RPC: exatamente dezenove
 // booleanos, sem propriedades adicionais (Sprint 05 adiciona os dois
 // booleanos de estrutura; Sprint 06 adiciona os dois da rede de referencia;
 // Sprint 07 adiciona os seis do nucleo clinico: pacientes, episodios e
-// evolucoes; Sprint 08 adiciona os dois de ocupacao de leito).
+// evolucoes; Sprint 08 adiciona os dois de ocupacao de leito; Sprint 10
+// adiciona os dois de sinais vitais).
 const capabilitiesRowSchema = z
   .object({
     can_read_hospital: z.boolean(),
@@ -82,6 +85,8 @@ const capabilitiesRowSchema = z
     can_manage_clinical_notes: z.boolean(),
     can_read_bed_occupancy: z.boolean(),
     can_manage_bed_occupancy: z.boolean(),
+    can_read_vital_signs: z.boolean(),
+    can_manage_vital_signs: z.boolean(),
   })
   .strict();
 
@@ -137,6 +142,8 @@ export async function resolveActiveHospitalCapabilities(): Promise<HospitalCapab
       canManageClinicalNotes: row.can_manage_clinical_notes,
       canReadBedOccupancy: row.can_read_bed_occupancy,
       canManageBedOccupancy: row.can_manage_bed_occupancy,
+      canReadVitalSigns: row.can_read_vital_signs,
+      canManageVitalSigns: row.can_manage_vital_signs,
     },
   };
 }

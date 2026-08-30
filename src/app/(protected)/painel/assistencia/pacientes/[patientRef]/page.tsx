@@ -26,9 +26,16 @@ import {
   resolvePatientClinicalSummary,
 } from "@/lib/auth/clinical-notes";
 import { resolveActivePatientDetail } from "@/lib/auth/patients";
+import {
+  type VitalSignRecord,
+  type VitalSignTrendPoint,
+  resolveEpisodeVitalSigns,
+  resolveVitalSignTrends,
+} from "@/lib/auth/vital-signs";
 import { CreateCareEpisodeForm, EpisodeCloseControl } from "./episode-controls";
 import { CreateClinicalNoteForm } from "./clinical-note-form";
 import { AssignBedForm, ReleaseBedControl, TransferBedForm } from "./occupancy-controls";
+import { CorrectVitalSignControl, CreateVitalSignForm } from "./vital-sign-controls";
 
 // Sprint 07/08/09 - Workspace do paciente: resumo, evolucoes, movimentacoes,
 // episodios e dados
@@ -76,6 +83,17 @@ const NOTE_FILTERS: { key: NoteFilter; label: string }[] = [
   { key: "multi", label: "Multiprofissionais" },
 ];
 
+type TrendFilter = "pa" | "fc" | "fr" | "spo2" | "temp" | "glicemia";
+
+const TREND_FILTERS: { key: TrendFilter; label: string }[] = [
+  { key: "pa", label: "PA" },
+  { key: "fc", label: "FC" },
+  { key: "fr", label: "FR" },
+  { key: "spo2", label: "SpO₂" },
+  { key: "temp", label: "Temperatura" },
+  { key: "glicemia", label: "Glicemia" },
+];
+
 function classifyDiscipline(discipline: NoteDiscipline): NoteFilter {
   if (discipline === "medicine") {
     return "medicine";
@@ -88,6 +106,12 @@ function classifyDiscipline(discipline: NoteDiscipline): NoteFilter {
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("pt-BR");
+}
+
+function toDatetimeLocalValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function formatBirthDate(birthDate: string | null): string | null {
@@ -128,17 +152,25 @@ export default async function PatientDetailPage({
   searchParams,
 }: {
   params: Promise<{ patientRef: string }>;
-  searchParams: Promise<{ tab?: string; filter?: string }>;
+  searchParams: Promise<{ tab?: string; filter?: string; trend?: string }>;
 }) {
   await requirePortalAccess();
   const { patientRef } = await params;
-  const { tab, filter } = await searchParams;
+  const { tab, filter, trend } = await searchParams;
   const activeTab: PatientTab =
-    tab === "evolucoes" || tab === "movimentacoes" || tab === "episodios" || tab === "dados"
+    tab === "evolucoes" ||
+    tab === "sinais-vitais" ||
+    tab === "movimentacoes" ||
+    tab === "episodios" ||
+    tab === "dados"
       ? tab
       : "resumo";
   const activeFilter: NoteFilter =
     filter === "medicine" || filter === "nursing" || filter === "multi" ? filter : "all";
+  const activeTrend: TrendFilter =
+    trend === "fc" || trend === "fr" || trend === "spo2" || trend === "temp" || trend === "glicemia"
+      ? trend
+      : "pa";
 
   const patientResult = await resolveActivePatientDetail(patientRef);
 
@@ -246,6 +278,9 @@ export default async function PatientDetailPage({
         {activeTab === "evolucoes"
           ? await renderNotesTab(patientRef, currentEpisode, activeFilter)
           : null}
+        {activeTab === "sinais-vitais"
+          ? await renderVitalSignsTab(patientRef, currentEpisode, activeTrend)
+          : null}
         {activeTab === "movimentacoes" ? await renderMovementsTab(episodes) : null}
         {activeTab === "episodios"
           ? await renderEpisodesTab(episodes, patientRef, canManageEpisodes)
@@ -309,6 +344,81 @@ function buildOccupancyTimelineEvents(history: BedLocation[]): ClinicalTimelineE
   return events;
 }
 
+function buildVitalSignPreview(record: VitalSignRecord): string | undefined {
+  const parts: string[] = [];
+
+  if (record.systolicBp !== null && record.diastolicBp !== null) {
+    parts.push(`PA ${record.systolicBp}/${record.diastolicBp}`);
+  }
+  if (record.heartRate !== null) {
+    parts.push(`FC ${record.heartRate}`);
+  }
+  if (record.respiratoryRate !== null) {
+    parts.push(`FR ${record.respiratoryRate}`);
+  }
+  if (record.oxygenSaturation !== null) {
+    parts.push(`SpO₂ ${record.oxygenSaturation}%`);
+  }
+  if (record.temperature !== null) {
+    parts.push(`Temp ${record.temperature}°C`);
+  }
+
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+function buildVitalSignTimelineEvents(history: VitalSignRecord[]): ClinicalTimelineEvent[] {
+  return history.map((record) => ({
+    id: `vitals-${record.managementRef}`,
+    kind: "vitals",
+    title: record.correctsRecordRef !== null ? "Correção de sinais vitais" : "Sinais vitais registrados",
+    meta: buildVitalSignPreview(record),
+    occurredAt: record.recordedAt,
+  }));
+}
+
+function renderVitalSignValues(record: VitalSignRecord | null) {
+  if (record === null) {
+    return <EmptyState message="Nenhum sinal vital registrado." />;
+  }
+
+  const estimatedMap =
+    record.meanArterialPressure === null && record.systolicBp !== null && record.diastolicBp !== null
+      ? Math.round((record.systolicBp + 2 * record.diastolicBp) / 3)
+      : null;
+
+  return (
+    <>
+      <ul className="vital-sign-values">
+        <li>
+          PA:{" "}
+          {record.systolicBp !== null && record.diastolicBp !== null
+            ? `${record.systolicBp}/${record.diastolicBp} mmHg`
+            : "—"}
+        </li>
+        <li>
+          PAM:{" "}
+          {record.meanArterialPressure !== null
+            ? `${record.meanArterialPressure} mmHg`
+            : estimatedMap !== null
+              ? `${estimatedMap} mmHg (estimada)`
+              : "—"}
+        </li>
+        <li>FC: {record.heartRate !== null ? `${record.heartRate} bpm` : "—"}</li>
+        <li>FR: {record.respiratoryRate !== null ? `${record.respiratoryRate} irpm` : "—"}</li>
+        <li>SpO₂: {record.oxygenSaturation !== null ? `${record.oxygenSaturation}%` : "—"}</li>
+        <li>Temp: {record.temperature !== null ? `${record.temperature} °C` : "—"}</li>
+        <li>Glicemia: {record.capillaryGlucose !== null ? `${record.capillaryGlucose} mg/dL` : "—"}</li>
+        <li>Dor: {record.painScore !== null ? `${record.painScore}/10` : "—"}</li>
+        <li>Glasgow: {record.glasgowTotal !== null ? record.glasgowTotal : "—"}</li>
+      </ul>
+      <p>
+        Registrado em {formatDateTime(record.recordedAt)}
+        {record.recordedByDisplayName !== null ? ` por ${record.recordedByDisplayName}` : ""}
+      </p>
+    </>
+  );
+}
+
 async function renderSummaryTab(
   patientRef: string,
   currentEpisode: { managementRef: string; status: EpisodeStatus; openedAt: string } | null,
@@ -317,6 +427,7 @@ async function renderSummaryTab(
   const summaryResult = await resolvePatientClinicalSummary(patientRef);
 
   const timelineEvents: ClinicalTimelineEvent[] = [];
+  let latestVitals: VitalSignRecord | null = null;
 
   if (currentEpisode !== null) {
     timelineEvents.push({
@@ -346,12 +457,21 @@ async function renderSummaryTab(
         }
       }
     }
+
+    const vitalsResult = await resolveEpisodeVitalSigns(currentEpisode.managementRef);
+    if (vitalsResult.status === "allowed") {
+      latestVitals = vitalsResult.latest;
+      timelineEvents.push(...buildVitalSignTimelineEvents(vitalsResult.history));
+    }
   }
 
   if (summaryResult.status !== "allowed") {
     return (
       <>
-        <div className="clinical-grid">{renderLocationCard(currentLocation)}</div>
+        <div className="clinical-grid">
+          {renderLocationCard(currentLocation)}
+          <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
+        </div>
         <ClinicalSection title="Linha do tempo">
           <ClinicalTimeline events={timelineEvents} />
         </ClinicalSection>
@@ -364,7 +484,10 @@ async function renderSummaryTab(
   if (summary.currentEpisode === null) {
     return (
       <>
-        <div className="clinical-grid">{renderLocationCard(currentLocation)}</div>
+        <div className="clinical-grid">
+          {renderLocationCard(currentLocation)}
+          <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
+        </div>
         <ClinicalSection title="Linha do tempo">
           <ClinicalTimeline events={timelineEvents} />
         </ClinicalSection>
@@ -387,6 +510,8 @@ async function renderSummaryTab(
         </ClinicalCard>
 
         {renderLocationCard(currentLocation)}
+
+        <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
 
         <ClinicalCard title="Última evolução médica">
           {summary.lastMedicineNote === null ? (
@@ -553,6 +678,166 @@ async function renderNotesTab(
           <CreateClinicalNoteForm episodeRef={currentEpisode.managementRef} patientRef={patientRef} />
         </>
       ) : null}
+    </>
+  );
+}
+
+function renderTrendChart(trendPoints: VitalSignTrendPoint[], activeTrend: TrendFilter) {
+  const series: { label: string; values: (number | null)[] }[] =
+    activeTrend === "pa"
+      ? [
+          { label: "PAS", values: trendPoints.map((point) => point.systolicBp) },
+          { label: "PAD", values: trendPoints.map((point) => point.diastolicBp) },
+        ]
+      : activeTrend === "fc"
+        ? [{ label: "FC", values: trendPoints.map((point) => point.heartRate) }]
+        : activeTrend === "fr"
+          ? [{ label: "FR", values: trendPoints.map((point) => point.respiratoryRate) }]
+          : activeTrend === "spo2"
+            ? [{ label: "SpO₂", values: trendPoints.map((point) => point.oxygenSaturation) }]
+            : activeTrend === "temp"
+              ? [{ label: "Temperatura", values: trendPoints.map((point) => point.temperature) }]
+              : [{ label: "Glicemia", values: trendPoints.map((point) => point.capillaryGlucose) }];
+
+  const validPointCount = trendPoints.filter((_, index) =>
+    series.some((serie) => serie.values[index] !== null),
+  ).length;
+
+  if (validPointCount < 2) {
+    return <EmptyState message="Dados insuficientes para exibir tendência (mínimo de dois registros)." />;
+  }
+
+  const allValues = series.flatMap((serie) => serie.values).filter((value): value is number => value !== null);
+  const width = 480;
+  const height = 140;
+  const padding = 16;
+  const min = Math.min(...allValues);
+  const max = Math.max(...allValues);
+  const range = max - min || 1;
+  const stepX = trendPoints.length > 1 ? (width - padding * 2) / (trendPoints.length - 1) : 0;
+
+  return (
+    <>
+      <svg
+        aria-label={`Gráfico de tendência: ${series.map((serie) => serie.label).join(" / ")}`}
+        className="vital-sign-trend-svg"
+        role="img"
+        viewBox={`0 0 ${width} ${height}`}
+      >
+        {series.map((serie, seriesIndex) => {
+          const points = serie.values
+            .map((value, index) =>
+              value === null
+                ? null
+                : `${(padding + index * stepX).toFixed(1)},${(height - padding - ((value - min) / range) * (height - padding * 2)).toFixed(1)}`,
+            )
+            .filter((point): point is string => point !== null)
+            .join(" ");
+
+          return (
+            <polyline
+              className={`vital-sign-trend-line vital-sign-trend-line--${seriesIndex}`}
+              fill="none"
+              key={serie.label}
+              points={points}
+            />
+          );
+        })}
+      </svg>
+      <p className="vital-sign-trend-legend">
+        {series.map((serie) => serie.label).join(" · ")} — {trendPoints.length} registros
+      </p>
+    </>
+  );
+}
+
+async function renderVitalSignsTab(
+  patientRef: string,
+  currentEpisode: { managementRef: string; status: EpisodeStatus } | null,
+  activeTrend: TrendFilter,
+) {
+  if (currentEpisode === null) {
+    return <EmptyState message="Sem episódio assistencial para exibir sinais vitais." />;
+  }
+
+  const vitalsResult = await resolveEpisodeVitalSigns(currentEpisode.managementRef);
+
+  if (vitalsResult.status !== "allowed") {
+    return <EmptyState message="Sinais vitais indisponíveis." />;
+  }
+
+  const trendsResult = await resolveVitalSignTrends(currentEpisode.managementRef);
+  const trendPoints = trendsResult.status === "allowed" ? trendsResult.points : [];
+
+  return (
+    <>
+      <ClinicalCard title="Última aferição">{renderVitalSignValues(vitalsResult.latest)}</ClinicalCard>
+
+      {vitalsResult.canManage && vitalsResult.episodeStatus === "open" ? (
+        <CreateVitalSignForm episodeRef={currentEpisode.managementRef} patientRef={patientRef} />
+      ) : null}
+
+      <ClinicalSection title="Tendências">
+        <nav aria-label="Filtrar tendência" className="state-actions">
+          {TREND_FILTERS.map((option) => (
+            <Link
+              aria-current={activeTrend === option.key ? "page" : undefined}
+              className={activeTrend === option.key ? "button" : "button button--secondary"}
+              href={`/painel/assistencia/pacientes/${patientRef}?tab=sinais-vitais&trend=${option.key}`}
+              key={option.key}
+            >
+              {option.label}
+            </Link>
+          ))}
+        </nav>
+        {renderTrendChart(trendPoints, activeTrend)}
+      </ClinicalSection>
+
+      <ClinicalSection title="Histórico">
+        {vitalsResult.history.length === 0 ? (
+          <EmptyState message="Nenhum sinal vital registrado neste episódio." />
+        ) : (
+          <ul className="referral-list">
+            {vitalsResult.history.map((record) => (
+              <li className="referral-item" key={record.managementRef}>
+                <span className="referral-item__name">{formatDateTime(record.recordedAt)}</span>{" "}
+                {record.isCorrected ? (
+                  <StatusBadge tone="warning">Registro posteriormente corrigido</StatusBadge>
+                ) : null}
+                {record.correctsRecordRef !== null ? (
+                  <StatusBadge tone="neutral">
+                    Correção de aferição de{" "}
+                    {record.correctsRecordRecordedAt !== null
+                      ? formatDateTime(record.correctsRecordRecordedAt)
+                      : ""}
+                  </StatusBadge>
+                ) : null}
+                {renderVitalSignValues(record)}
+                {vitalsResult.canManage && vitalsResult.episodeStatus === "open" && !record.isCorrected ? (
+                  <CorrectVitalSignControl
+                    defaults={{
+                      recordedAt: toDatetimeLocalValue(new Date(record.recordedAt)),
+                      systolicBp: record.systolicBp,
+                      diastolicBp: record.diastolicBp,
+                      meanArterialPressure: record.meanArterialPressure,
+                      heartRate: record.heartRate,
+                      respiratoryRate: record.respiratoryRate,
+                      oxygenSaturation: record.oxygenSaturation,
+                      temperature: record.temperature,
+                      capillaryGlucose: record.capillaryGlucose,
+                      painScore: record.painScore,
+                      glasgowTotal: record.glasgowTotal,
+                    }}
+                    episodeRef={currentEpisode.managementRef}
+                    patientRef={patientRef}
+                    recordRef={record.managementRef}
+                  />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ClinicalSection>
     </>
   );
 }

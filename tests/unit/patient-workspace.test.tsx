@@ -107,28 +107,31 @@ describe("PatientSidebar", () => {
   it("módulos futuros aparecem com badge 'Em breve' e não são links", () => {
     render(<PatientSidebar activeTab="resumo" patientRef={"c".repeat(32)} />);
 
-    for (const label of [
-      "Resultados de exames",
-      "Imagens",
-      "Prescrição",
-      "Pareceres",
-      "Sinais vitais",
-      "Documentos",
-    ]) {
+    for (const label of ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"]) {
       const item = screen.getByText(label).closest("span");
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item?.querySelector("a")).toBeNull();
     }
 
-    expect(screen.getAllByText("Em breve")).toHaveLength(6);
+    expect(screen.getAllByText("Em breve")).toHaveLength(5);
   });
 
   it("não há nenhum link <a> para os módulos futuros em toda a sidebar", () => {
     render(<PatientSidebar activeTab="resumo" patientRef={"d".repeat(32)} />);
 
     const allLinkNames = screen.getAllByRole("link").map((link) => link.textContent);
-    for (const label of ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Sinais vitais", "Documentos"]) {
+    for (const label of ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"]) {
       expect(allLinkNames).not.toContain(label);
     }
+  });
+
+  it("'Sinais vitais' agora é item ATIVO, com link para a referência opaca do paciente", () => {
+    const ref = "e".repeat(32);
+    render(<PatientSidebar activeTab="resumo" patientRef={ref} />);
+
+    expect(screen.getByRole("link", { name: "Sinais vitais" })).toHaveAttribute(
+      "href",
+      `/painel/assistencia/pacientes/${ref}?tab=sinais-vitais`,
+    );
   });
 });

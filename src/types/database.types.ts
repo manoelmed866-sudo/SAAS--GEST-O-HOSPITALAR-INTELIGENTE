@@ -1389,6 +1389,109 @@ export type Database = {
         }
         Relationships: []
       }
+      vital_sign_records: {
+        Row: {
+          capillary_glucose_mg_dl: number | null
+          corrects_record_id: string | null
+          created_at: string
+          diastolic_bp_mm_hg: number | null
+          episode_id: string
+          glasgow_total: number | null
+          heart_rate_bpm: number | null
+          hospital_id: string
+          id: string
+          management_ref: string
+          mean_arterial_pressure_mm_hg: number | null
+          organization_id: string
+          oxygen_saturation_percent: number | null
+          pain_score: number | null
+          patient_id: string
+          recorded_at: string
+          recorded_by: string | null
+          respiratory_rate_rpm: number | null
+          systolic_bp_mm_hg: number | null
+          temperature_celsius: number | null
+        }
+        Insert: {
+          capillary_glucose_mg_dl?: number | null
+          corrects_record_id?: string | null
+          created_at?: string
+          diastolic_bp_mm_hg?: number | null
+          episode_id: string
+          glasgow_total?: number | null
+          heart_rate_bpm?: number | null
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          mean_arterial_pressure_mm_hg?: number | null
+          organization_id: string
+          oxygen_saturation_percent?: number | null
+          pain_score?: number | null
+          patient_id: string
+          recorded_at: string
+          recorded_by?: string | null
+          respiratory_rate_rpm?: number | null
+          systolic_bp_mm_hg?: number | null
+          temperature_celsius?: number | null
+        }
+        Update: {
+          capillary_glucose_mg_dl?: number | null
+          corrects_record_id?: string | null
+          created_at?: string
+          diastolic_bp_mm_hg?: number | null
+          episode_id?: string
+          glasgow_total?: number | null
+          heart_rate_bpm?: number | null
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          mean_arterial_pressure_mm_hg?: number | null
+          organization_id?: string
+          oxygen_saturation_percent?: number | null
+          pain_score?: number | null
+          patient_id?: string
+          recorded_at?: string
+          recorded_by?: string | null
+          respiratory_rate_rpm?: number | null
+          systolic_bp_mm_hg?: number | null
+          temperature_celsius?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vital_sign_records_corrects_record_patient_episode_hospital_fk"
+            columns: [
+              "corrects_record_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "vital_sign_records"
+            referencedColumns: ["id", "patient_id", "episode_id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "vital_sign_records_episode_patient_hospital_fk"
+            columns: ["episode_id", "patient_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "care_episodes"
+            referencedColumns: ["id", "patient_id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "vital_sign_records_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "vital_sign_records_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1421,6 +1524,7 @@ export type Database = {
           can_manage_patients: boolean
           can_manage_referral_network: boolean
           can_manage_structure: boolean
+          can_manage_vital_signs: boolean
           can_read_audit: boolean
           can_read_bed_occupancy: boolean
           can_read_care_episodes: boolean
@@ -1430,6 +1534,7 @@ export type Database = {
           can_read_patients: boolean
           can_read_referral_network: boolean
           can_read_structure: boolean
+          can_read_vital_signs: boolean
           can_switch_context: boolean
         }[]
       }

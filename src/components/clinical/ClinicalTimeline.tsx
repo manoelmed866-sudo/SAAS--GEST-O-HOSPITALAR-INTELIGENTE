@@ -10,7 +10,7 @@ import { EmptyState } from "./EmptyState";
 // aplicavel, para a origem real via `href` (evolucao, por exemplo). Ordem:
 // mais recente primeiro.
 
-export type ClinicalTimelineEventKind = "episode" | "note" | "addendum" | "occupancy";
+export type ClinicalTimelineEventKind = "episode" | "note" | "addendum" | "occupancy" | "vitals";
 
 export type ClinicalTimelineEvent = {
   id: string;
