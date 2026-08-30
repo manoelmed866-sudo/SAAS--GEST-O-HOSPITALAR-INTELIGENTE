@@ -366,14 +366,37 @@ function buildVitalSignPreview(record: VitalSignRecord): string | undefined {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
+// A linha do tempo distingue o EVENTO DE AFERICAO (recorded_at) do EVENTO DE
+// CORRECAO (created_at): uma correcao nunca e representada como se fosse uma
+// nova afericao fisiologica no instante em que foi lancada - ela documenta,
+// no instante em que foi GRAVADA, uma correcao de uma afericao anterior.
 function buildVitalSignTimelineEvents(history: VitalSignRecord[]): ClinicalTimelineEvent[] {
-  return history.map((record) => ({
-    id: `vitals-${record.managementRef}`,
-    kind: "vitals",
-    title: record.correctsRecordRef !== null ? "Correção de sinais vitais" : "Sinais vitais registrados",
-    meta: buildVitalSignPreview(record),
-    occurredAt: record.recordedAt,
-  }));
+  return history.map((record) => {
+    if (record.correctsRecordRef !== null) {
+      const correctedPreview = buildVitalSignPreview(record);
+      const correctedAtLabel =
+        record.correctsRecordRecordedAt !== null ? formatDateTime(record.correctsRecordRecordedAt) : "";
+
+      return {
+        id: `vitals-${record.managementRef}`,
+        kind: "vitals",
+        title: "Correção de sinais vitais",
+        meta:
+          correctedPreview !== undefined
+            ? `Corrige aferição de ${correctedAtLabel} · ${correctedPreview}`
+            : `Corrige aferição de ${correctedAtLabel}`,
+        occurredAt: record.createdAt,
+      };
+    }
+
+    return {
+      id: `vitals-${record.managementRef}`,
+      kind: "vitals",
+      title: record.isCorrected ? "Sinais vitais registrados (corrigido)" : "Sinais vitais registrados",
+      meta: buildVitalSignPreview(record),
+      occurredAt: record.recordedAt,
+    };
+  });
 }
 
 function renderVitalSignValues(record: VitalSignRecord | null) {
@@ -801,16 +824,19 @@ async function renderVitalSignsTab(
             {vitalsResult.history.map((record) => (
               <li className="referral-item" key={record.managementRef}>
                 <span className="referral-item__name">{formatDateTime(record.recordedAt)}</span>{" "}
-                {record.isCorrected ? (
-                  <StatusBadge tone="warning">Registro posteriormente corrigido</StatusBadge>
-                ) : null}
+                {record.isCorrected ? <StatusBadge tone="warning">Corrigido</StatusBadge> : null}
                 {record.correctsRecordRef !== null ? (
-                  <StatusBadge tone="neutral">
-                    Correção de aferição de{" "}
+                  <StatusBadge tone="neutral">Correção</StatusBadge>
+                ) : null}
+                {record.isCorrected ? <p>Este registro foi posteriormente corrigido.</p> : null}
+                {record.correctsRecordRef !== null ? (
+                  <p>
+                    Corrige aferição de{" "}
                     {record.correctsRecordRecordedAt !== null
                       ? formatDateTime(record.correctsRecordRecordedAt)
                       : ""}
-                  </StatusBadge>
+                    .
+                  </p>
                 ) : null}
                 {renderVitalSignValues(record)}
                 {vitalsResult.canManage && vitalsResult.episodeStatus === "open" && !record.isCorrected ? (

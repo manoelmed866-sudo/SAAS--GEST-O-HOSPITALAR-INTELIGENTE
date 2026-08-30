@@ -19,6 +19,15 @@ import { createClient } from "@/lib/supabase/server";
 // created_at (instante de GRAVACAO no sistema). Uma correcao e SEMPRE um novo
 // registro (corrects_record_id) - o original nunca e alterado ou ocultado.
 //
+// AUDIT HISTORY != SERIE CLINICA EFETIVA (hardening pre-merge da Sprint 10):
+// todo registro (original ou correcao) permanece preservado e consultavel
+// (auditHistory / "history"). Porem um registro cuja id aparece como
+// corrects_record_id de OUTRO registro foi substituido: deixou de ser fonte
+// do valor clinico vigente. A serie efetiva (latest / tendencias / resumo)
+// e derivada considerando SOMENTE registros que nao foram posteriormente
+// corrigidos - nunca representando a correcao como uma mudanca fisiologica
+// nova, e nunca deixando um valor superseded alimentar grafico ou resumo.
+//
 // Origem unica do hospital:
 // O hospital vem EXCLUSIVAMENTE de resolveActiveHospitalCapabilities().
 // Nenhuma funcao aqui recebe hospitalId/organizationId por argumento, le
@@ -147,6 +156,7 @@ async function loadEpisodeVitalSignRecords(
     .eq("hospital_id", hospitalId)
     .eq("episode_id", episodeId)
     .order("recorded_at", { ascending: true })
+    .order("created_at", { ascending: true })
     .order("id", { ascending: true });
 
   if (recordsQuery.error) {
@@ -200,6 +210,15 @@ async function loadEpisodeVitalSignRecords(
   return rows.map(toRecord);
 }
 
+// Serie clinica EFETIVA: exclui todo registro que ja foi substituido por uma
+// correcao posterior (isCorrected === true). Preserva a ordem cronologica de
+// entrada (ascendente por recorded_at/created_at/id). Nunca usada para
+// auditoria - somente para "ultimo valor vigente" e para as tendencias, que
+// nao podem representar um valor superseded como ponto fisiologico real.
+function deriveEffectiveChronological(chronological: VitalSignRecord[]): VitalSignRecord[] {
+  return chronological.filter((record) => !record.isCorrected);
+}
+
 // === Ultimo conjunto e historico completo de um episodio ======================
 
 export type EpisodeVitalSignsResult =
@@ -208,8 +227,16 @@ export type EpisodeVitalSignsResult =
       context: ActiveContext;
       canManage: boolean;
       episodeStatus: "open" | "closed";
+      // "Ultimo conjunto vigente": SEMPRE derivado de effectiveHistory, nunca
+      // de history (audit).
       latest: VitalSignRecord | null;
+      // Historico de AUDITORIA completo (originais + correcoes + registros
+      // posteriormente corrigidos), mais recente primeiro. Nunca usado para
+      // calcular "latest", resumo ou tendencias.
       history: VitalSignRecord[];
+      // Serie clinica EFETIVA (registros nao substituidos por correcao
+      // posterior), mais recente primeiro.
+      effectiveHistory: VitalSignRecord[];
     }
   | { status: "denied"; context: ActiveContext }
   | { status: "episode_not_found"; context: ActiveContext }
@@ -245,9 +272,18 @@ export async function resolveEpisodeVitalSigns(episodeRef: string): Promise<Epis
   }
 
   const history = [...chronological].reverse();
-  const latest = history[0] ?? null;
+  const effectiveHistory = [...deriveEffectiveChronological(chronological)].reverse();
+  const latest = effectiveHistory[0] ?? null;
 
-  return { status: "allowed", context: result.context, canManage, episodeStatus: episode.status, latest, history };
+  return {
+    status: "allowed",
+    context: result.context,
+    canManage,
+    episodeStatus: episode.status,
+    latest,
+    history,
+    effectiveHistory,
+  };
 }
 
 // === Apenas o ultimo conjunto (usado pelo Resumo clinico) =====================
@@ -286,7 +322,11 @@ export async function resolveLatestVitalSigns(episodeRef: string): Promise<Lates
     return { status: "error" };
   }
 
-  const latest = chronological[chronological.length - 1] ?? null;
+  // "Ultimo sinal vital" (usado pelo Resumo clinico) e SEMPRE o mais recente
+  // da serie EFETIVA: se o ultimo registro original foi corrigido, mostra a
+  // correcao vigente, nunca o valor superseded.
+  const effective = deriveEffectiveChronological(chronological);
+  const latest = effective[effective.length - 1] ?? null;
 
   return { status: "allowed", context: result.context, latest };
 }
@@ -408,7 +448,12 @@ export async function resolveVitalSignTrends(episodeRef: string): Promise<VitalS
     return { status: "error" };
   }
 
-  const points: VitalSignTrendPoint[] = chronological.map((record) => ({
+  // Tendencias representam a serie clinica EFETIVA: um registro posteriormente
+  // corrigido nunca forma um ponto fisiologico do grafico (evita representar
+  // a correcao como se fosse uma variacao real do paciente).
+  const effective = deriveEffectiveChronological(chronological);
+
+  const points: VitalSignTrendPoint[] = effective.map((record) => ({
     recordedAt: record.recordedAt,
     systolicBp: record.systolicBp,
     diastolicBp: record.diastolicBp,

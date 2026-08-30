@@ -30,6 +30,8 @@ function readStrippedSql(relativePath: string): string {
 
 const MIGRATION_CORE = "supabase/migrations/20260830010000_sprint_10_vital_signs.sql";
 const MIGRATION_HARDENING = "supabase/migrations/20260830020000_sprint_10_vital_signs_hardening.sql";
+const MIGRATION_CORRECTION_SEMANTICS =
+  "supabase/migrations/20260830030000_sprint_10_vital_signs_correction_semantics.sql";
 const RESOLVER = "src/lib/auth/vital-signs.ts";
 const ACTIONS =
   "src/app/(protected)/painel/assistencia/pacientes/[patientRef]/vital-sign-actions.ts";
@@ -234,6 +236,36 @@ describe("Sprint 10 - migracao SQL (hardening): invariantes de ciclo de vida e i
   });
 });
 
+describe("Sprint 10 (hardening pre-merge) - migracao SQL: cadeia de correcao nao bifurca", () => {
+  const sql = readStrippedSql(MIGRATION_CORRECTION_SEMANTICS);
+
+  it("nao usa service_role, auth.users, SQL dinamico ou operacao destrutiva", () => {
+    expect(sql).not.toMatch(/service[_-]?role/i);
+    expect(sql).not.toMatch(/auth\.users/);
+    expect(sql).not.toMatch(/execute\s+format/i);
+    expect(sql).not.toMatch(/drop table/i);
+  });
+
+  it("nao altera RLS, policies, grants ou permissions", () => {
+    expect(sql).not.toMatch(/create policy/i);
+    expect(sql).not.toMatch(/alter policy/i);
+    expect(sql).not.toMatch(/grant\s+(select|insert|update|delete)/i);
+    expect(sql).not.toMatch(/insert into public\.permissions/i);
+  });
+
+  it("cria indice unico parcial em corrects_record_id (no maximo uma correcao direta por registro)", () => {
+    expect(sql).toMatch(
+      /create unique index vital_sign_records_corrects_record_id_unique[\s\S]{0,120}on public\.vital_sign_records \(corrects_record_id\)[\s\S]{0,40}where corrects_record_id is not null/i,
+    );
+  });
+
+  it("nenhuma coluna, trigger ou funcao nova e criada (somente indice)", () => {
+    expect(sql).not.toMatch(/create or replace function/i);
+    expect(sql).not.toMatch(/create trigger/i);
+    expect(sql).not.toMatch(/alter table public\.vital_sign_records add column/i);
+  });
+});
+
 describe("Sprint 10 - resolver server-side", () => {
   const resolverSource = readStrippedTs(RESOLVER);
 
@@ -276,6 +308,30 @@ describe("Sprint 10 - resolver server-side", () => {
     expect(resolverSource).toMatch(/export async function resolveEpisodeVitalSigns/);
     expect(resolverSource).toMatch(/export async function resolveVitalSignRecord/);
     expect(resolverSource).toMatch(/export async function resolveVitalSignTrends/);
+  });
+
+  it("(hardening pre-merge) separa explicitamente AUDIT HISTORY de SERIE CLINICA EFETIVA", () => {
+    expect(resolverSource).toMatch(/deriveEffectiveChronological/);
+    expect(resolverSource).toMatch(/effectiveHistory/);
+  });
+
+  it("(hardening pre-merge) latest e tendencias sao SEMPRE derivados da serie efetiva, nunca do historico bruto", () => {
+    const latestFn = resolverSource.slice(
+      resolverSource.indexOf("export async function resolveLatestVitalSigns"),
+      resolverSource.indexOf("export type VitalSignRecordDetailResult"),
+    );
+    expect(latestFn).toMatch(/deriveEffectiveChronological/);
+
+    const trendsFn = resolverSource.slice(
+      resolverSource.indexOf("export async function resolveVitalSignTrends"),
+    );
+    expect(trendsFn).toMatch(/deriveEffectiveChronological/);
+  });
+
+  it("(hardening pre-merge) ordenacao usa recorded_at, created_at e id como desempate deterministico", () => {
+    expect(resolverSource).toMatch(
+      /\.order\("recorded_at"[\s\S]{0,80}\.order\("created_at"[\s\S]{0,80}\.order\("id"/,
+    );
   });
 });
 
@@ -429,5 +485,28 @@ describe("Sprint 10 - ClinicalTimeline: sinais vitais como nova fonte de projeca
     const page = readStrippedTs(PATIENT_DETAIL_PAGE);
     expect(page).toMatch(/Sinais vitais registrados/);
     expect(page).toMatch(/buildVitalSignTimelineEvents/);
+  });
+
+  it("(hardening pre-merge) evento de correcao usa created_at (instante da correcao), nunca recorded_at, como occurredAt", () => {
+    const page = readStrippedTs(PATIENT_DETAIL_PAGE);
+    const buildFn = page.slice(
+      page.indexOf("function buildVitalSignTimelineEvents"),
+      page.indexOf("function renderVitalSignValues"),
+    );
+    // Ramo de correcao: occurredAt: record.createdAt
+    expect(buildFn).toMatch(/correctsRecordRef !== null[\s\S]{0,600}occurredAt:\s*record\.createdAt/);
+    // Ramo de afericao original: occurredAt: record.recordedAt
+    expect(buildFn).toMatch(/occurredAt:\s*record\.recordedAt/);
+  });
+});
+
+describe("Sprint 10 (hardening pre-merge) - historico visual distingue badge curto de texto explicativo", () => {
+  const page = readStrippedTs(PATIENT_DETAIL_PAGE);
+
+  it("badge CORRIGIDO e badge CORREÇÃO aparecem separados do texto explicativo completo", () => {
+    expect(page).toMatch(/>Corrigido<\/StatusBadge>/);
+    expect(page).toMatch(/>Correção<\/StatusBadge>/);
+    expect(page).toMatch(/Este registro foi posteriormente corrigido\./);
+    expect(page).toMatch(/Corrige aferição de/);
   });
 });

@@ -128,6 +128,10 @@ select ok(not has_column_privilege('authenticated', 'public.vital_sign_records',
 select ok(exists (select 1 from pg_constraint where conname = 'vital_sign_records_episode_patient_hospital_fk'), 'FK composta registro -> episodio/paciente do MESMO hospital existe');
 select ok(exists (select 1 from pg_constraint where conname = 'vital_sign_records_corrects_record_patient_episode_hospital_fk'), 'FK composta self-referencial de correcao existe');
 select ok(exists (select 1 from pg_constraint where conname = 'vital_sign_records_at_least_one_parameter'), 'constraint de "ao menos um parametro" existe');
+select ok(
+  exists (select 1 from pg_class where relname = 'vital_sign_records_corrects_record_id_unique' and relkind = 'i'),
+  '(hardening pre-merge) indice unico parcial de corrects_record_id existe (cadeia linear, sem bifurcacao)'
+);
 
 select is(
   (
@@ -371,6 +375,41 @@ select is(
   'o registro original permanece integralmente preservado apos a correcao'
 );
 
+-- === Hardening pre-merge: cadeia de correcao (A -> B -> C) e proibicao de
+-- bifurcacao (A -> B e A -> C) via indice unico parcial em corrects_record_id.
+
+-- Cadeia linear A -> B -> C: rec_correction (B) recebe uma segunda correcao
+-- (C), permanecendo integramente permitido (cada registro so tem UMA
+-- correcao direta apontando para ele).
+select lives_ok(
+  $$ do $body$
+     declare v_id uuid;
+     begin
+       insert into public.vital_sign_records (organization_id, hospital_id, patient_id, episode_id, recorded_at, heart_rate_bpm, corrects_record_id)
+       values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', '50000000-0000-4000-8000-000000000961', '60000000-0000-4000-8000-000000000961', now(), 78, current_setting('pgtap.rec_correction')::uuid)
+       returning id into v_id;
+       perform set_config('pgtap.rec_correction2', v_id::text, true);
+     end;
+     $body$ $$,
+  'cadeia linear de correcao (C corrige B, que corrige A) e aceita'
+);
+select is(
+  (select heart_rate_bpm from public.vital_sign_records where id = current_setting('pgtap.rec_correction')::uuid),
+  88,
+  'o registro intermediario (B) permanece integralmente preservado apos ser corrigido por C'
+);
+
+-- Bifurcacao rejeitada: uma segunda correcao DIRETA para o MESMO registro
+-- (rec_full / A) ja corrigido por rec_correction (B) e rejeitada pelo indice
+-- unico parcial em corrects_record_id.
+select throws_ok(
+  $$ insert into public.vital_sign_records (organization_id, hospital_id, patient_id, episode_id, recorded_at, heart_rate_bpm, corrects_record_id)
+     values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', '50000000-0000-4000-8000-000000000961', '60000000-0000-4000-8000-000000000961', now(), 90, current_setting('pgtap.rec_full')::uuid) $$,
+  '23505',
+  null,
+  'bifurcacao de correcao (segunda correcao direta apontando para o mesmo registro) e rejeitada'
+);
+
 -- Correcao cross-hospital rejeitada: corrects_record_id de outro hospital.
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000966', true);
 select lives_ok(
@@ -418,6 +457,24 @@ select throws_ok(
   'correcao cross-hospital e rejeitada pela FK composta self-referencial'
 );
 
+-- Registro-alvo dedicado aos testes de isolamento cross-tenant abaixo (nunca
+-- reutiliza rec_full/rec_correction: ambos ja possuem uma correcao direta, e
+-- o indice unico parcial de corrects_record_id rejeitaria qualquer segunda
+-- tentativa com 23505 antes mesmo de a FK composta ser avaliada, mascarando
+-- o cenario que estes testes realmente comprovam).
+select lives_ok(
+  $$ do $body$
+     declare v_id uuid;
+     begin
+       insert into public.vital_sign_records (organization_id, hospital_id, patient_id, episode_id, recorded_at, heart_rate_bpm)
+       values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', '50000000-0000-4000-8000-000000000961', '60000000-0000-4000-8000-000000000961', now(), 82)
+       returning id into v_id;
+       perform set_config('pgtap.rec_fk_isolation_target', v_id::text, true);
+     end;
+     $body$ $$,
+  'seed: registro ficticio dedicado aos testes de isolamento cross-tenant da FK composta de correcao'
+);
+
 -- Correcao cross-patient rejeitada: mesmo hospital, patient_id divergente do registro original.
 select lives_ok(
   $$ do $body$
@@ -445,7 +502,7 @@ select lives_ok(
 );
 select throws_ok(
   $$ insert into public.vital_sign_records (organization_id, hospital_id, patient_id, episode_id, recorded_at, heart_rate_bpm, corrects_record_id)
-     values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', current_setting('pgtap.patient_a1_second')::uuid, current_setting('pgtap.episode_a1_second')::uuid, now(), 88, current_setting('pgtap.rec_full')::uuid) $$,
+     values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', current_setting('pgtap.patient_a1_second')::uuid, current_setting('pgtap.episode_a1_second')::uuid, now(), 88, current_setting('pgtap.rec_fk_isolation_target')::uuid) $$,
   '23503',
   null,
   'correcao cross-patient e rejeitada pela FK composta self-referencial'
@@ -466,7 +523,7 @@ select lives_ok(
 );
 select throws_ok(
   $$ insert into public.vital_sign_records (organization_id, hospital_id, patient_id, episode_id, recorded_at, heart_rate_bpm, corrects_record_id)
-     values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', '50000000-0000-4000-8000-000000000961', current_setting('pgtap.episode_a1_third')::uuid, now(), 88, current_setting('pgtap.rec_full')::uuid) $$,
+     values ('10000000-0000-4000-8000-000000000961', '20000000-0000-4000-8000-000000000961', '50000000-0000-4000-8000-000000000961', current_setting('pgtap.episode_a1_third')::uuid, now(), 88, current_setting('pgtap.rec_fk_isolation_target')::uuid) $$,
   '23503',
   null,
   'correcao cross-episode e rejeitada pela FK composta self-referencial'
