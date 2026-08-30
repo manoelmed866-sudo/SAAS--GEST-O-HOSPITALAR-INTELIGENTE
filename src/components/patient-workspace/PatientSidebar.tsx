@@ -9,24 +9,24 @@ import { StatusBadge } from "@/components/clinical/StatusBadge";
 // nunca um link quebrado, nunca dado falso, nunca tabela vazia so para
 // acender o menu.
 
-export type PatientTab = "resumo" | "evolucoes" | "movimentacoes" | "episodios" | "dados";
+export type PatientTab =
+  | "resumo"
+  | "evolucoes"
+  | "sinais-vitais"
+  | "movimentacoes"
+  | "episodios"
+  | "dados";
 
 const ACTIVE_ITEMS: { key: PatientTab; label: string }[] = [
   { key: "resumo", label: "Resumo clínico" },
   { key: "evolucoes", label: "Evoluções" },
+  { key: "sinais-vitais", label: "Sinais vitais" },
   { key: "movimentacoes", label: "Movimentações" },
   { key: "episodios", label: "Episódios" },
   { key: "dados", label: "Dados cadastrais" },
 ];
 
-const FUTURE_ITEMS = [
-  "Resultados de exames",
-  "Imagens",
-  "Prescrição",
-  "Pareceres",
-  "Sinais vitais",
-  "Documentos",
-];
+const FUTURE_ITEMS = ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"];
 
 export function PatientSidebar({
   patientRef,
