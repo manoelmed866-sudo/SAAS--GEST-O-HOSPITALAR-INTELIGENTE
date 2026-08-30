@@ -437,8 +437,10 @@ describe("Sprint 10 - PatientSidebar: Sinais vitais agora e item ATIVO", () => {
     expect(sidebar).toMatch(/"sinais-vitais"/);
   });
 
-  it("os cinco modulos restantes continuam 'Em breve', sem link funcional", () => {
-    for (const label of ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"]) {
+  it("os modulos ainda futuros nesta sprint continuam 'Em breve', sem link funcional", () => {
+    // Sprint 11 ativa "Resultados de exames" (item proprio, fora deste
+    // teste); os demais permanecem "Em breve" nesta sprint.
+    for (const label of ["Imagens", "Prescrição", "Pareceres", "Documentos"]) {
       expect(sidebar).toContain(label);
     }
   });

@@ -50,6 +50,8 @@ function buildActiveResult(
       canManageBedOccupancy: false,
       canReadVitalSigns: false,
       canManageVitalSigns: false,
+      canReadLaboratoryExams: false,
+      canManageLaboratoryExams: false,
       ...overrides,
     },
   };

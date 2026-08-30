@@ -13,6 +13,7 @@ export type PatientTab =
   | "resumo"
   | "evolucoes"
   | "sinais-vitais"
+  | "exames"
   | "movimentacoes"
   | "episodios"
   | "dados";
@@ -21,12 +22,13 @@ const ACTIVE_ITEMS: { key: PatientTab; label: string }[] = [
   { key: "resumo", label: "Resumo clínico" },
   { key: "evolucoes", label: "Evoluções" },
   { key: "sinais-vitais", label: "Sinais vitais" },
+  { key: "exames", label: "Resultados de exames" },
   { key: "movimentacoes", label: "Movimentações" },
   { key: "episodios", label: "Episódios" },
   { key: "dados", label: "Dados cadastrais" },
 ];
 
-const FUTURE_ITEMS = ["Resultados de exames", "Imagens", "Prescrição", "Pareceres", "Documentos"];
+const FUTURE_ITEMS = ["Imagens", "Prescrição", "Pareceres", "Documentos"];
 
 export function PatientSidebar({
   patientRef,

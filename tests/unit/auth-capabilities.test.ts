@@ -47,6 +47,8 @@ const ALL_FALSE_ROW = {
   can_manage_bed_occupancy: false,
   can_read_vital_signs: false,
   can_manage_vital_signs: false,
+  can_read_laboratory_exams: false,
+  can_manage_laboratory_exams: false,
 };
 
 const ALL_TRUE_ROW = {
@@ -69,6 +71,8 @@ const ALL_TRUE_ROW = {
   can_manage_bed_occupancy: true,
   can_read_vital_signs: true,
   can_manage_vital_signs: true,
+  can_read_laboratory_exams: true,
+  can_manage_laboratory_exams: true,
 };
 
 function mockActiveContext() {
@@ -94,7 +98,7 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
     vi.clearAllMocks();
   });
 
-  it("mapeia dezenove false", async () => {
+  it("mapeia vinte e um false", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_FALSE_ROW], error: null });
     const resolve = await importResolver();
@@ -124,11 +128,13 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageBedOccupancy: false,
         canReadVitalSigns: false,
         canManageVitalSigns: false,
+        canReadLaboratoryExams: false,
+        canManageLaboratoryExams: false,
       },
     });
   });
 
-  it("mapeia dezenove true", async () => {
+  it("mapeia vinte e um true", async () => {
     mockActiveContext();
     configureRpc({ data: [ALL_TRUE_ROW], error: null });
     const resolve = await importResolver();
@@ -158,6 +164,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageBedOccupancy: true,
         canReadVitalSigns: true,
         canManageVitalSigns: true,
+        canReadLaboratoryExams: true,
+        canManageLaboratoryExams: true,
       },
     });
   });
@@ -186,6 +194,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_manage_bed_occupancy: false,
           can_read_vital_signs: true,
           can_manage_vital_signs: false,
+          can_read_laboratory_exams: true,
+          can_manage_laboratory_exams: false,
         },
       ],
       error: null,
@@ -217,6 +227,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
         canManageBedOccupancy: false,
         canReadVitalSigns: true,
         canManageVitalSigns: false,
+        canReadLaboratoryExams: true,
+        canManageLaboratoryExams: false,
       },
     });
   });
@@ -245,6 +257,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
           can_manage_bed_occupancy: false,
           can_read_vital_signs: true,
           can_manage_vital_signs: false,
+          can_read_laboratory_exams: true,
+          can_manage_laboratory_exams: false,
         },
       ],
       error: null,
@@ -273,6 +287,8 @@ describe("resolveActiveHospitalCapabilities - caminho active", () => {
     expect(result.capabilities.canManageBedOccupancy).toBe(false);
     expect(result.capabilities.canReadVitalSigns).toBe(true);
     expect(result.capabilities.canManageVitalSigns).toBe(false);
+    expect(result.capabilities.canReadLaboratoryExams).toBe(true);
+    expect(result.capabilities.canManageLaboratoryExams).toBe(false);
   });
 
   it("devolve exatamente o ActiveContext revalidado", async () => {
