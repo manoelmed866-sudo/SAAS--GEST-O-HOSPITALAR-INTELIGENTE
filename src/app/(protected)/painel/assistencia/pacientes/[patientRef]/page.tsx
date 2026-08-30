@@ -1,5 +1,13 @@
 import Link from "next/link";
 import { logoutAction } from "@/app/(auth)/actions";
+import { ClinicalCard } from "@/components/clinical/ClinicalCard";
+import { ClinicalSection } from "@/components/clinical/ClinicalSection";
+import { type ClinicalTimelineEvent, ClinicalTimeline } from "@/components/clinical/ClinicalTimeline";
+import { EmptyState } from "@/components/clinical/EmptyState";
+import { StatusBadge } from "@/components/clinical/StatusBadge";
+import { PatientHeader } from "@/components/patient-workspace/PatientHeader";
+import { type PatientTab, PatientSidebar } from "@/components/patient-workspace/PatientSidebar";
+import { PatientWorkspace } from "@/components/patient-workspace/PatientWorkspace";
 import { requirePortalAccess } from "@/lib/auth/access";
 import {
   type BedLocation,
@@ -11,6 +19,8 @@ import {
   resolvePatientEpisodes,
 } from "@/lib/auth/care-episodes";
 import {
+  type ClinicalNoteListItem,
+  type NoteDiscipline,
   type NoteKind,
   resolveEpisodeClinicalNotes,
   resolvePatientClinicalSummary,
@@ -20,17 +30,27 @@ import { CreateCareEpisodeForm, EpisodeCloseControl } from "./episode-controls";
 import { CreateClinicalNoteForm } from "./clinical-note-form";
 import { AssignBedForm, ReleaseBedControl, TransferBedForm } from "./occupancy-controls";
 
-// Sprint 07 - Pagina do paciente: resumo, evolucoes, episodios e dados
+// Sprint 07/08/09 - Workspace do paciente: resumo, evolucoes, movimentacoes,
+// episodios e dados
 //
 // A pagina aplica requirePortalAccess() e delega a resolveActivePatientDetail
 // (identidade cadastral), resolvePatientEpisodes (episodios + contagens) e,
-// conforme a aba selecionada via ?tab=, resolvePatientClinicalSummary ou
-// resolveEpisodeClinicalNotes. patientRef e SEMPRE a referencia opaca de 32
-// hex, nunca o UUID interno. Nenhum UUID entra em URL, HTML ou FormData.
+// conforme a aba selecionada via ?tab=, aos demais resolvers das Sprints
+// 07/08. patientRef e SEMPRE a referencia opaca de 32 hex, nunca o UUID
+// interno. Nenhum UUID entra em URL, HTML ou FormData.
 //
-// Abas: resumo (padrao), evolucoes, episodios, dados - via query string,
-// sem estado de cliente. Resumo clinico e visao DERIVADA (nenhuma IA,
-// nenhum texto reescrito).
+// Sprint 09 (visual, sem alterar nenhuma regra de autorizacao ou de ciclo de
+// vida clinico): a pagina passou a compor PatientWorkspace/PatientHeader/
+// PatientSidebar (componentes reutilizaveis de
+// src/components/patient-workspace). Abas continuam por query string
+// (?tab=), preservando a URL existente (nenhuma rota quebrada); a Sprint
+// acrescenta a aba "movimentacoes" (derivada de bed_occupancies, sem tabela
+// nova) e uma Linha do Tempo (ClinicalTimeline) no resumo, projetando
+// episodio/evolucoes finalizadas/ocupacao do episodio atual - nunca fonte da
+// verdade, sempre um espelho do que ja existe nas tabelas reais. Modulos
+// ainda nao implementados (exames, imagens, prescricao, pareceres, sinais
+// vitais, documentos) aparecem na PatientSidebar como "Em breve", sem link
+// funcional e sem dado inventado.
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +66,25 @@ const EPISODE_STATUS_LABEL: Record<EpisodeStatus, string> = {
   open: "Aberto",
   closed: "Fechado",
 };
+
+type NoteFilter = "all" | "medicine" | "nursing" | "multi";
+
+const NOTE_FILTERS: { key: NoteFilter; label: string }[] = [
+  { key: "all", label: "Todas" },
+  { key: "medicine", label: "Médicas" },
+  { key: "nursing", label: "Enfermagem" },
+  { key: "multi", label: "Multiprofissionais" },
+];
+
+function classifyDiscipline(discipline: NoteDiscipline): NoteFilter {
+  if (discipline === "medicine") {
+    return "medicine";
+  }
+  if (discipline === "nursing") {
+    return "nursing";
+  }
+  return "multi";
+}
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("pt-BR");
@@ -89,12 +128,17 @@ export default async function PatientDetailPage({
   searchParams,
 }: {
   params: Promise<{ patientRef: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; filter?: string }>;
 }) {
   await requirePortalAccess();
   const { patientRef } = await params;
-  const { tab } = await searchParams;
-  const activeTab = tab === "evolucoes" || tab === "episodios" || tab === "dados" ? tab : "resumo";
+  const { tab, filter } = await searchParams;
+  const activeTab: PatientTab =
+    tab === "evolucoes" || tab === "movimentacoes" || tab === "episodios" || tab === "dados"
+      ? tab
+      : "resumo";
+  const activeFilter: NoteFilter =
+    filter === "medicine" || filter === "nursing" || filter === "multi" ? filter : "all";
 
   const patientResult = await resolveActivePatientDetail(patientRef);
 
@@ -163,122 +207,155 @@ export default async function PatientDetailPage({
     );
   }
 
-  const { patient, canManage: canManagePatient } = patientResult;
+  const { patient } = patientResult;
 
   const episodesResult = await resolvePatientEpisodes(patientRef);
   const episodes = episodesResult.status === "allowed" ? episodesResult.episodes : [];
   const canManageEpisodes = episodesResult.status === "allowed" && episodesResult.canManage;
   // "Episodio atual" e o episodio OPEN mais recente (episodes ja vem
   // ordenado por opened_at desc). Se todos os episodios estiverem fechados,
-  // nao ha episodio atual: "Sem episodio assistencial aberto." (secao 16).
+  // nao ha episodio atual: "Sem episodio assistencial aberto." (secao 16 da
+  // Sprint 07).
   const currentEpisode = episodes.find((episode) => episode.status === "open") ?? null;
 
-  return (
-    <section className="state-page" aria-labelledby="patient-title">
-      <div className="state-panel">
-        <p className="eyebrow">Assistência</p>
-        <h1 id="patient-title">{patient.fullName}</h1>
-        {patient.preferredName !== null ? <p>Nome preferido: {patient.preferredName}</p> : null}
-        {patient.localRecordNumber !== null ? (
-          <p>Prontuário local: {patient.localRecordNumber}</p>
-        ) : null}
-        {formatBirthDate(patient.birthDate) !== null ? (
-          <p>Nascimento: {formatBirthDate(patient.birthDate)}</p>
-        ) : null}
+  const currentOccupancyResult =
+    currentEpisode !== null ? await resolveEpisodeOccupancy(currentEpisode.managementRef) : null;
+  const currentLocation =
+    currentOccupancyResult !== null && currentOccupancyResult.status === "allowed"
+      ? currentOccupancyResult.current
+      : null;
 
-        <h2>Episódio atual</h2>
-        {currentEpisode === null ? (
-          <p>Sem episódio assistencial aberto.</p>
-        ) : (
-          <p>
-            {EPISODE_STATUS_LABEL[currentEpisode.status]} · aberto em{" "}
-            {formatDateTime(currentEpisode.openedAt)}
-            {currentEpisode.closedAt !== null
-              ? ` · encerrado em ${formatDateTime(currentEpisode.closedAt)}`
-              : ""}
-          </p>
-        )}
+  return (
+    <section aria-labelledby="patient-title">
+      <p className="eyebrow">Assistência</p>
+      <h2 id="patient-title" className="visually-hidden">
+        {patient.fullName}
+      </h2>
+
+      <PatientWorkspace
+        header={
+          <PatientHeader currentEpisode={currentEpisode} currentLocation={currentLocation} patient={patient} />
+        }
+        sidebar={<PatientSidebar activeTab={activeTab} patientRef={patientRef} />}
+      >
         {canManageEpisodes ? <CreateCareEpisodeForm patientRef={patientRef} /> : null}
 
-        <nav aria-label="Abas do paciente" className="state-actions">
-          <Link
-            className={activeTab === "resumo" ? "button" : "button button--secondary"}
-            href={`/painel/assistencia/pacientes/${patientRef}?tab=resumo`}
-          >
-            Resumo clínico
-          </Link>
-          <Link
-            className={activeTab === "evolucoes" ? "button" : "button button--secondary"}
-            href={`/painel/assistencia/pacientes/${patientRef}?tab=evolucoes`}
-          >
-            Evoluções
-          </Link>
-          <Link
-            className={activeTab === "episodios" ? "button" : "button button--secondary"}
-            href={`/painel/assistencia/pacientes/${patientRef}?tab=episodios`}
-          >
-            Episódios
-          </Link>
-          <Link
-            className={activeTab === "dados" ? "button" : "button button--secondary"}
-            href={`/painel/assistencia/pacientes/${patientRef}?tab=dados`}
-          >
-            Dados cadastrais
-          </Link>
-        </nav>
-
-        {activeTab === "resumo" ? await renderSummaryTab(patientRef, currentEpisode) : null}
-        {activeTab === "evolucoes"
-          ? await renderNotesTab(patientRef, currentEpisode, canManagePatient)
+        {activeTab === "resumo"
+          ? await renderSummaryTab(patientRef, currentEpisode, currentLocation)
           : null}
+        {activeTab === "evolucoes"
+          ? await renderNotesTab(patientRef, currentEpisode, activeFilter)
+          : null}
+        {activeTab === "movimentacoes" ? await renderMovementsTab(episodes) : null}
         {activeTab === "episodios"
           ? await renderEpisodesTab(episodes, patientRef, canManageEpisodes)
           : null}
         {activeTab === "dados" ? renderDataTab(patient) : null}
+      </PatientWorkspace>
 
-        <StateActions />
-      </div>
+      <StateActions />
     </section>
   );
 }
 
-function renderLocationSection(current: BedLocation | null) {
+function renderLocationCard(current: BedLocation | null) {
   return (
-    <div>
-      <h3>Localização atual</h3>
+    <ClinicalCard title="Localização atual">
       {current === null ? (
-        <p>Sem leito atribuído.</p>
+        <EmptyState message="Sem leito atribuído." />
       ) : (
         <p>
-          {current.unitDisplayName} · {current.sectorDisplayName} · {current.bedDisplayName} · desde{" "}
-          {formatDateTime(current.startedAt)}
+          {current.unitDisplayName} · {current.sectorDisplayName} · {current.bedDisplayName}
+          <br />
+          desde {formatDateTime(current.startedAt)}
         </p>
       )}
-    </div>
+    </ClinicalCard>
   );
+}
+
+function buildOccupancyTimelineEvents(history: BedLocation[]): ClinicalTimelineEvent[] {
+  if (history.length === 0) {
+    return [];
+  }
+
+  // history vem ordenado do mais recente para o mais antigo; percorremos do
+  // mais antigo para o mais recente para diferenciar a PRIMEIRA atribuicao
+  // das transferencias seguintes (inferido pela propria sequencia temporal,
+  // nenhum texto "transferencia" e salvo em banco).
+  const chronological = [...history].reverse();
+  const events: ClinicalTimelineEvent[] = chronological.map((entry, index) => ({
+    id: `occupancy-start-${entry.managementRef}`,
+    kind: "occupancy",
+    title:
+      index === 0
+        ? `Leito atribuído: ${entry.bedDisplayName}`
+        : `Transferência para ${entry.bedDisplayName}`,
+    meta: `${entry.unitDisplayName} · ${entry.sectorDisplayName}`,
+    occurredAt: entry.startedAt,
+  }));
+
+  const mostRecent = history[0];
+  if (mostRecent.endedAt !== null) {
+    events.push({
+      id: `occupancy-end-${mostRecent.managementRef}`,
+      kind: "occupancy",
+      title: "Leito liberado",
+      meta: `${mostRecent.unitDisplayName} · ${mostRecent.sectorDisplayName} · ${mostRecent.bedDisplayName}`,
+      occurredAt: mostRecent.endedAt,
+    });
+  }
+
+  return events;
 }
 
 async function renderSummaryTab(
   patientRef: string,
-  currentEpisode: { managementRef: string; status: EpisodeStatus } | null,
+  currentEpisode: { managementRef: string; status: EpisodeStatus; openedAt: string } | null,
+  currentLocation: BedLocation | null,
 ) {
-  const occupancyResult =
-    currentEpisode !== null ? await resolveEpisodeOccupancy(currentEpisode.managementRef) : null;
-  const currentLocation =
-    occupancyResult !== null && occupancyResult.status === "allowed" ? occupancyResult.current : null;
-  const locationSection =
-    occupancyResult !== null && occupancyResult.status === "allowed"
-      ? renderLocationSection(currentLocation)
-      : null;
-
   const summaryResult = await resolvePatientClinicalSummary(patientRef);
+
+  const timelineEvents: ClinicalTimelineEvent[] = [];
+
+  if (currentEpisode !== null) {
+    timelineEvents.push({
+      id: `episode-open-${currentEpisode.managementRef}`,
+      kind: "episode",
+      title: "Episódio aberto",
+      occurredAt: currentEpisode.openedAt,
+    });
+
+    const occupancyResult = await resolveEpisodeOccupancy(currentEpisode.managementRef);
+    if (occupancyResult.status === "allowed") {
+      timelineEvents.push(...buildOccupancyTimelineEvents(occupancyResult.history));
+    }
+
+    const notesResult = await resolveEpisodeClinicalNotes(currentEpisode.managementRef);
+    if (notesResult.status === "allowed") {
+      for (const note of notesResult.notes) {
+        if (note.status === "finalized" && note.finalizedAt !== null) {
+          timelineEvents.push({
+            id: `note-${note.managementRef}`,
+            kind: "note",
+            title: `Evolução finalizada: ${NOTE_KIND_LABEL[note.noteKind]}`,
+            meta: note.authorDisplayName ?? undefined,
+            occurredAt: note.finalizedAt,
+            href: `/painel/assistencia/pacientes/${patientRef}/evolucoes/${note.managementRef}`,
+          });
+        }
+      }
+    }
+  }
 
   if (summaryResult.status !== "allowed") {
     return (
-      <div>
-        {locationSection}
-        <p>Resumo clínico indisponível.</p>
-      </div>
+      <>
+        <div className="clinical-grid">{renderLocationCard(currentLocation)}</div>
+        <ClinicalSection title="Linha do tempo">
+          <ClinicalTimeline events={timelineEvents} />
+        </ClinicalSection>
+      </>
     );
   }
 
@@ -286,113 +363,188 @@ async function renderSummaryTab(
 
   if (summary.currentEpisode === null) {
     return (
-      <div>
-        {locationSection}
-        <p>Sem episódio assistencial para resumir.</p>
-      </div>
+      <>
+        <div className="clinical-grid">{renderLocationCard(currentLocation)}</div>
+        <ClinicalSection title="Linha do tempo">
+          <ClinicalTimeline events={timelineEvents} />
+        </ClinicalSection>
+      </>
     );
   }
 
+  const currentSummaryEpisode = summary.currentEpisode;
+
   return (
-    <div>
-      {locationSection}
-      <h3>Atividade do episódio</h3>
-      <p>
-        {EPISODE_STATUS_LABEL[summary.currentEpisode.status]} · aberto em{" "}
-        {formatDateTime(summary.currentEpisode.openedAt)}
-      </p>
-      <p>
-        Evoluções finalizadas: {summary.totalFinalized} (médicas: {summary.medicineFinalizedCount},
-        enfermagem: {summary.nursingFinalizedCount}, multiprofissionais:{" "}
-        {summary.multiprofessionalFinalizedCount}) · rascunhos pendentes: {summary.draftCount}
-      </p>
+    <>
+      <div className="clinical-grid">
+        <ClinicalCard title="Episódio atual">
+          <p>
+            <StatusBadge tone={currentSummaryEpisode.status === "open" ? "success" : "neutral"}>
+              {EPISODE_STATUS_LABEL[currentSummaryEpisode.status]}
+            </StatusBadge>
+          </p>
+          <p>Aberto em {formatDateTime(currentSummaryEpisode.openedAt)}</p>
+        </ClinicalCard>
 
-      <h3>Última evolução médica finalizada</h3>
-      {summary.lastMedicineNote === null ? (
-        <p>Nenhuma evolução médica finalizada neste episódio.</p>
-      ) : (
-        <p>
-          {formatDateTime(summary.lastMedicineNote.createdAt)} ·{" "}
-          {summary.lastMedicineNote.authorDisplayName ?? "Autor não disponível"} ·{" "}
-          {NOTE_KIND_LABEL[summary.lastMedicineNote.noteKind]} ·{" "}
-          <Link href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastMedicineNote.managementRef}`}>
-            Visualizar
-          </Link>
-        </p>
-      )}
+        {renderLocationCard(currentLocation)}
 
-      <h3>Última evolução de enfermagem finalizada</h3>
-      {summary.lastNursingNote === null ? (
-        <p>Nenhuma evolução de enfermagem finalizada neste episódio.</p>
-      ) : (
-        <p>
-          {formatDateTime(summary.lastNursingNote.createdAt)} ·{" "}
-          {summary.lastNursingNote.authorDisplayName ?? "Autor não disponível"} ·{" "}
-          {NOTE_KIND_LABEL[summary.lastNursingNote.noteKind]} ·{" "}
-          <Link href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastNursingNote.managementRef}`}>
-            Visualizar
-          </Link>
-        </p>
-      )}
+        <ClinicalCard title="Última evolução médica">
+          {summary.lastMedicineNote === null ? (
+            <EmptyState message="Nenhuma evolução médica finalizada neste episódio." />
+          ) : (
+            <p>
+              {summary.lastMedicineNote.authorDisplayName ?? "Autor não disponível"}
+              <br />
+              {formatDateTime(summary.lastMedicineNote.createdAt)} ·{" "}
+              {NOTE_KIND_LABEL[summary.lastMedicineNote.noteKind]}
+              <br />
+              <Link href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastMedicineNote.managementRef}`}>
+                Abrir
+              </Link>
+            </p>
+          )}
+        </ClinicalCard>
 
-      <h3>Última evolução multiprofissional finalizada</h3>
-      {summary.lastMultiprofessionalNote === null ? (
-        <p>Nenhuma evolução multiprofissional finalizada neste episódio.</p>
-      ) : (
-        <p>
-          {formatDateTime(summary.lastMultiprofessionalNote.createdAt)} ·{" "}
-          {summary.lastMultiprofessionalNote.authorDisplayName ?? "Autor não disponível"} ·{" "}
-          {NOTE_KIND_LABEL[summary.lastMultiprofessionalNote.noteKind]} ·{" "}
-          <Link
-            href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastMultiprofessionalNote.managementRef}`}
-          >
-            Visualizar
-          </Link>
-        </p>
-      )}
-    </div>
+        <ClinicalCard title="Última evolução de enfermagem">
+          {summary.lastNursingNote === null ? (
+            <EmptyState message="Nenhuma evolução de enfermagem finalizada neste episódio." />
+          ) : (
+            <p>
+              {summary.lastNursingNote.authorDisplayName ?? "Autor não disponível"}
+              <br />
+              {formatDateTime(summary.lastNursingNote.createdAt)} ·{" "}
+              {NOTE_KIND_LABEL[summary.lastNursingNote.noteKind]}
+              <br />
+              <Link href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastNursingNote.managementRef}`}>
+                Abrir
+              </Link>
+            </p>
+          )}
+        </ClinicalCard>
+
+        <ClinicalCard title="Última multiprofissional">
+          {summary.lastMultiprofessionalNote === null ? (
+            <EmptyState message="Nenhuma evolução multiprofissional finalizada neste episódio." />
+          ) : (
+            <p>
+              {summary.lastMultiprofessionalNote.authorDisplayName ?? "Autor não disponível"}
+              <br />
+              {formatDateTime(summary.lastMultiprofessionalNote.createdAt)} ·{" "}
+              {NOTE_KIND_LABEL[summary.lastMultiprofessionalNote.noteKind]}
+              <br />
+              <Link
+                href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${summary.lastMultiprofessionalNote.managementRef}`}
+              >
+                Abrir
+              </Link>
+            </p>
+          )}
+        </ClinicalCard>
+
+        <ClinicalCard title="Atividade">
+          <p>Evoluções finalizadas: {summary.totalFinalized}</p>
+          <p>
+            Médicas: {summary.medicineFinalizedCount} · Enfermagem: {summary.nursingFinalizedCount} ·
+            Multiprofissionais: {summary.multiprofessionalFinalizedCount}
+          </p>
+          <p>Rascunhos pendentes: {summary.draftCount}</p>
+        </ClinicalCard>
+      </div>
+
+      <ClinicalSection title="Linha do tempo">
+        <ClinicalTimeline events={timelineEvents} />
+      </ClinicalSection>
+    </>
   );
+}
+
+function groupNotesByDate(
+  notes: ClinicalNoteListItem[],
+): { dateLabel: string; notes: ClinicalNoteListItem[] }[] {
+  const groups = new Map<string, ClinicalNoteListItem[]>();
+
+  for (const note of notes) {
+    const dateKey = note.createdAt.slice(0, 10);
+    const list = groups.get(dateKey) ?? [];
+    list.push(note);
+    groups.set(dateKey, list);
+  }
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+
+  return [...groups.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([dateKey, notesForDate]) => ({
+      dateLabel:
+        dateKey === todayKey ? "Hoje" : new Date(`${dateKey}T00:00:00`).toLocaleDateString("pt-BR"),
+      notes: notesForDate,
+    }));
 }
 
 async function renderNotesTab(
   patientRef: string,
   currentEpisode: { managementRef: string; status: EpisodeStatus } | null,
-  canManagePatient: boolean,
+  activeFilter: NoteFilter,
 ) {
-  void canManagePatient;
-
   if (currentEpisode === null) {
-    return <p>Sem episódio assistencial para exibir evoluções.</p>;
+    return <EmptyState message="Sem episódio assistencial para exibir evoluções." />;
   }
 
   const notesResult = await resolveEpisodeClinicalNotes(currentEpisode.managementRef);
 
   if (notesResult.status !== "allowed") {
-    return <p>Evoluções indisponíveis.</p>;
+    return <EmptyState message="Evoluções indisponíveis." />;
   }
 
+  const filteredNotes = notesResult.notes.filter(
+    (note) => activeFilter === "all" || classifyDiscipline(note.discipline) === activeFilter,
+  );
+  const groups = groupNotesByDate(filteredNotes);
+
   return (
-    <div>
-      {notesResult.notes.length === 0 ? (
-        <p>Nenhuma evolução registrada neste episódio.</p>
+    <>
+      <nav aria-label="Filtrar evoluções" className="state-actions">
+        {NOTE_FILTERS.map((option) => (
+          <Link
+            aria-current={activeFilter === option.key ? "page" : undefined}
+            className={activeFilter === option.key ? "button" : "button button--secondary"}
+            href={`/painel/assistencia/pacientes/${patientRef}?tab=evolucoes&filter=${option.key}`}
+            key={option.key}
+          >
+            {option.label}
+          </Link>
+        ))}
+      </nav>
+
+      {filteredNotes.length === 0 ? (
+        <EmptyState message="Nenhuma evolução registrada com este filtro." />
       ) : (
-        <ul className="referral-list">
-          {notesResult.notes.map((note) => (
-            <li className="referral-item" key={note.managementRef}>
-              <Link
-                className="referral-item__name"
-                href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${note.managementRef}`}
-              >
-                {NOTE_KIND_LABEL[note.noteKind]}
-              </Link>{" "}
-              <span>
-                {note.status === "draft" ? "RASCUNHO" : "Finalizada"} ·{" "}
-                {formatDateTime(note.createdAt)} · {note.authorDisplayName ?? "Autor não disponível"}
-              </span>
-              {note.preview !== null ? <p>{note.preview}</p> : null}
-            </li>
+        <div className="clinical-section">
+          {groups.map((group) => (
+            <div key={group.dateLabel}>
+              <h3>{group.dateLabel}</h3>
+              <ul className="referral-list">
+                {group.notes.map((note) => (
+                  <li className="referral-item" key={note.managementRef}>
+                    <Link
+                      className="referral-item__name"
+                      href={`/painel/assistencia/pacientes/${patientRef}/evolucoes/${note.managementRef}`}
+                    >
+                      {NOTE_KIND_LABEL[note.noteKind]}
+                    </Link>{" "}
+                    <StatusBadge tone={note.status === "draft" ? "warning" : "success"}>
+                      {note.status === "draft" ? "Rascunho" : "Finalizada"}
+                    </StatusBadge>
+                    <p>
+                      {formatDateTime(note.createdAt)} · {note.authorDisplayName ?? "Autor não disponível"}
+                    </p>
+                    {note.preview !== null ? <p>{note.preview}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
 
       {notesResult.canManage && notesResult.episodeStatus === "open" ? (
@@ -401,7 +553,51 @@ async function renderNotesTab(
           <CreateClinicalNoteForm episodeRef={currentEpisode.managementRef} patientRef={patientRef} />
         </>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+async function renderMovementsTab(
+  episodes: { managementRef: string; status: EpisodeStatus }[],
+) {
+  if (episodes.length === 0) {
+    return <EmptyState message="Nenhum episódio assistencial registrado para este paciente." />;
+  }
+
+  const allEntries: (BedLocation & { episodeLabel: string })[] = [];
+
+  await Promise.all(
+    episodes.map(async (episode, index) => {
+      const occupancyResult = await resolveEpisodeOccupancy(episode.managementRef);
+      if (occupancyResult.status === "allowed") {
+        for (const entry of occupancyResult.history) {
+          allEntries.push({ ...entry, episodeLabel: `Episódio ${episodes.length - index}` });
+        }
+      }
+    }),
+  );
+
+  if (allEntries.length === 0) {
+    return <EmptyState message="Nenhuma movimentação de leito registrada para este paciente." />;
+  }
+
+  allEntries.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
+
+  return (
+    <ul className="referral-list">
+      {allEntries.map((entry) => (
+        <li className="referral-item" key={entry.managementRef}>
+          <span className="referral-item__name">{entry.episodeLabel}</span>
+          <p>
+            {entry.unitDisplayName} · {entry.sectorDisplayName} · {entry.bedDisplayName}
+          </p>
+          <p>
+            Início: {formatDateTime(entry.startedAt)} · Fim:{" "}
+            {entry.endedAt !== null ? formatDateTime(entry.endedAt) : "em curso"}
+          </p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -432,7 +628,7 @@ async function renderEpisodesTab(
   canManageEpisodes: boolean,
 ) {
   if (episodes.length === 0) {
-    return <p>Nenhum episódio assistencial registrado para este paciente.</p>;
+    return <EmptyState message="Nenhum episódio assistencial registrado para este paciente." />;
   }
 
   const occupancyByEpisodeRef = new Map<
@@ -480,7 +676,9 @@ async function renderEpisodesTab(
         return (
           <li className="referral-item" key={episode.managementRef}>
             <span className="referral-item__name">Episódio {episodes.length - index}</span>{" "}
-            <span>{EPISODE_STATUS_LABEL[episode.status]}</span>
+            <StatusBadge tone={episode.status === "open" ? "success" : "neutral"}>
+              {EPISODE_STATUS_LABEL[episode.status]}
+            </StatusBadge>
             <p>
               {formatDateTime(episode.openedAt)}
               {episode.closedAt !== null ? ` → ${formatDateTime(episode.closedAt)}` : ""}
@@ -494,7 +692,7 @@ async function renderEpisodesTab(
 
             {occupancy !== undefined ? (
               <>
-                {renderLocationSection(occupancy.current)}
+                {renderLocationCard(occupancy.current)}
                 {episode.status === "open" && canManageEpisodes ? (
                   occupancy.current === null ? (
                     <AssignBedForm

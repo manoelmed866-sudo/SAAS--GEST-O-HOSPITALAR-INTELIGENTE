@@ -13,6 +13,22 @@
   --color-focus: #c2410c;
   --color-planned: #334155;
   --shadow-soft: 0 20px 60px rgb(23 33 29 / 8%);
+
+  /* Sprint 09 - tokens semanticos do workspace clinico. Aliases dos tokens
+     visuais ja existentes acima, mais os semanticos novos (success/warning/
+     danger) usados apenas quando ha significado real (nunca decorativo). */
+  --surface: var(--color-surface);
+  --surface-muted: var(--color-surface-muted);
+  --border: var(--color-border);
+  --text: var(--color-text);
+  --text-muted: var(--color-muted);
+  --accent: var(--color-accent);
+  --success: #15803d;
+  --success-bg: #f0fdf4;
+  --warning: #b45309;
+  --warning-bg: #fffbeb;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
 }
 
 * {
@@ -82,6 +98,16 @@ a:focus-visible {
 
 .skip-link:focus {
   transform: translateY(0);
+}
+
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
 }
 
 .site-shell {
@@ -500,5 +526,515 @@ h1 {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* === Sprint 09 - App Shell (workspace hospitalar) ============================ */
+
+.main-content--workspace {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0.65rem 1rem;
+}
+
+.app-topbar__menu-button {
+  display: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 1.1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-topbar__brand {
+  font-weight: 700;
+}
+
+.app-topbar__spacer {
+  flex: 1;
+}
+
+.app-shell__body {
+  display: flex;
+  align-items: flex-start;
+  flex: 1;
+}
+
+.global-sidebar {
+  position: sticky;
+  top: 3.4rem;
+  align-self: flex-start;
+  width: 240px;
+  flex: none;
+  min-height: calc(100vh - 3.4rem);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  padding: 1rem 0.75rem;
+  transition: width 160ms ease;
+}
+
+.global-sidebar[data-collapsed="true"] {
+  width: 64px;
+}
+
+.global-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.global-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+}
+
+.global-sidebar__brand-mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.global-sidebar__brand-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-sidebar__collapse-toggle {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.global-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.global-nav__section-title {
+  margin: 0.75rem 0 0.35rem;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.global-nav__link {
+  display: flex;
+  overflow: hidden;
+  min-height: 2.5rem;
+  align-items: center;
+  border-radius: 6px;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-nav__link:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.global-nav__link[aria-current="page"] {
+  background: var(--surface-muted);
+  color: var(--accent);
+}
+
+.global-sidebar[data-collapsed="true"] .global-nav__link,
+.global-sidebar[data-collapsed="true"] .global-nav__section-title {
+  display: none;
+}
+
+.hospital-context-indicator {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  font-size: 0.85rem;
+}
+
+.hospital-context-indicator__label {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hospital-context-indicator__name {
+  font-weight: 700;
+}
+
+.hospital-context-indicator__code {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.hospital-context-indicator__switch {
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hospital-context-indicator__switch:hover {
+  text-decoration: underline;
+}
+
+.app-shell__content {
+  min-width: 0;
+  flex: 1;
+  padding: 1.5rem;
+}
+
+.mobile-nav__backdrop,
+.mobile-nav__drawer {
+  display: none;
+}
+
+@media (max-width: 880px) {
+  .app-topbar__menu-button {
+    display: inline-flex;
+  }
+
+  .global-sidebar {
+    display: none;
+  }
+
+  .mobile-nav[hidden] {
+    display: none;
+  }
+
+  .mobile-nav {
+    position: fixed;
+    z-index: 20;
+    inset: 0;
+  }
+
+  .mobile-nav__backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: rgb(23 33 29 / 45%);
+    cursor: pointer;
+  }
+
+  .mobile-nav__drawer {
+    display: flex;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    overflow-y: auto;
+    flex-direction: column;
+    width: min(320px, 85vw);
+    background: var(--surface);
+    box-shadow: var(--shadow-soft);
+    padding: 1rem;
+  }
+
+  .mobile-nav__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+
+  .mobile-nav__close {
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+    font-size: 1.1rem;
+  }
+
+  .app-shell__content {
+    padding: 1rem;
+  }
+}
+
+/* === Sprint 09 - Componentes clinicos reutilizaveis =========================== */
+
+.clinical-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 1rem;
+}
+
+.clinical-card h3,
+.clinical-card h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.clinical-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.clinical-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.clinical-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.clinical-status-badge[data-tone="neutral"] {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.clinical-status-badge[data-tone="success"] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.clinical-status-badge[data-tone="warning"] {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.clinical-status-badge[data-tone="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.clinical-status-badge[data-tone="soon"] {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.empty-state {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 1.25rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.access-state {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 1.25rem;
+}
+
+.clinical-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clinical-timeline__item {
+  display: flex;
+  gap: 0.75rem;
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+.clinical-timeline__item[data-kind="episode"] {
+  border-left-color: var(--accent);
+}
+
+.clinical-timeline__item[data-kind="note"] {
+  border-left-color: var(--success);
+}
+
+.clinical-timeline__item[data-kind="addendum"] {
+  border-left-color: var(--warning);
+}
+
+.clinical-timeline__item[data-kind="occupancy"] {
+  border-left-color: var(--text-muted);
+}
+
+.clinical-timeline__time {
+  flex: none;
+  width: 5.5rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.clinical-timeline__body {
+  flex: 1;
+}
+
+.clinical-timeline__title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.clinical-timeline__meta {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* === Sprint 09 - Workspace do paciente ========================================= */
+
+.patient-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.patient-header {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 1.25rem;
+}
+
+.patient-header__name {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.patient-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.patient-workspace__body {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.5rem;
+}
+
+.patient-sidebar {
+  width: 220px;
+  flex: none;
+}
+
+.patient-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.patient-nav__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  border-radius: 6px;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.patient-nav__link:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.patient-nav__link[aria-current="page"] {
+  background: var(--surface-muted);
+  color: var(--accent);
+}
+
+.patient-nav__link--disabled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  border-radius: 6px;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.patient-workspace__content {
+  min-width: 0;
+  flex: 1;
+}
+
+@media (max-width: 720px) {
+  .patient-workspace__body {
+    flex-direction: column;
+  }
+
+  .patient-sidebar {
+    width: 100%;
+  }
+
+  .patient-nav__list {
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 }

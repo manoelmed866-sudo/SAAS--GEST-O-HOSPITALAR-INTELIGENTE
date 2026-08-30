@@ -16,8 +16,8 @@ As sprints constroem progressivamente a Visao Funcional Completa. A Primeira Ver
 | Sprint 05 | Cadastro institucional hospitalar | Concluída |
 | Sprint 06 | Rede de referencia e comunicacao institucional | Concluída funcionalmente (aguardando merge) |
 | Sprint 07 | Episodios assistenciais | Concluída |
-| Sprint 08 | Mapa do hospital | Concluída funcionalmente (aguardando merge) |
-| Sprint 09 | Eventos do Episodio | Pendente |
+| Sprint 08 | Mapa do hospital | Concluída |
+| Sprint 09 | Workspace assistencial, navegacao clinica e linha do tempo | Concluída funcionalmente (aguardando merge) |
 | Sprint 10 | Formularios dinamicos | Pendente |
 | Sprint 11 | Protocolos institucionais | Pendente |
 | Sprint 12 | Versionamento de protocolos | Pendente |
@@ -197,14 +197,23 @@ Historico longitudinal, linha do tempo, evolucoes assistenciais, complementacao,
 
 ## Observacao sobre Sprint 08
 
-- Sprint 08 CONCLUIDA FUNCIONALMENTE (2026-08-26) na branch `sprint/08-ocupacao-movimentacao-assistencial`, criada a partir da main pos-merge da Sprint 07; aguardando merge posterior na main.
+- Sprint 08 CONCLUIDA (2026-08-26) na branch `sprint/08-ocupacao-movimentacao-assistencial`, criada a partir da main pos-merge da Sprint 07; INTEGRADA na main por merge `--no-ff` (761c032, 2026-08-26); a branch `sprint/08-ocupacao-movimentacao-assistencial` permanece preservada.
 - Objetivo entregue: conexao entre o episodio assistencial (Sprint 07) e a estrutura fisica hospitalar (Sprint 05) atraves da ocupacao de leito (`bed_occupancies`) como fato operacional temporal, preservando Leito cadastrado != leito ocupado, Episodio != ocupacao e Movimentacao != evolucao clinica em todo o modelo. `hospital_beds.status` continua significando apenas active/inactive; LIVRE/OCUPADO e sempre derivado de `bed_occupancies`.
 - Modelo multi-tenant garantido no banco: FKs compostas (ocupacao->episodio do mesmo hospital; ocupacao->leito do mesmo hospital) tornam impossivel, por construcao, uma ocupacao divergir do hospital real; dois indices unicos parciais (`where ended_at is null`) garantem que um leito nunca tem duas ocupacoes ativas e que um episodio nunca ocupa dois leitos ativos, e sao o que torna a transferencia atomica. RPC `transfer_episode_bed` (SECURITY INVOKER, nunca DEFINER) encerra a origem e abre o destino numa unica operacao. `ended_by` exclusivamente trigger-managed. Nenhum DELETE fisico.
 - Autorizacao: um par de permissoes semanticas `bed_occupancy.read`/`bed_occupancy.manage` mapeado a organization_admin/hospital_admin (gestao) e auditores (leitura); member sem acesso; platform_admin sem bypass. `get_effective_hospital_capabilities` estendida para DEZESSETE booleanos. NENHUMA funcao SECURITY DEFINER nova (DEC-062).
 - Resultado validado da Sprint 08: 754 testes unitarios e 588 verificacoes pgTAP (55 novas no teste 014, 100% aprovado); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 18/18 verificacoes) cobrindo criacao de estrutura minima, atribuicao de leito, mapa e resumo refletindo ocupacao, transferencia atomica e liberacao com historico preservado.
 - Pendencia registrada: cobertura E2E de RBAC por papel e isolamento cross-tenant em navegador real ficou de fora desta sprint pela mesma razao da Sprint 07 (senha dos demais usuarios ficticios desconhecida); coberta equivalentemente pelo pgTAP 014.
 - DIFERIDOS com registro (DEC-062): encerramento automatico de ocupacao ao fechar o episodio (sem cascata, deliberado); historico de ocupacao por leito (cross-episodio); linha do tempo unificada (Sprint 09).
-- Sprint 09 NAO foi iniciada.
+
+## Observacao sobre Sprint 09
+
+- Sprint 09 CONCLUIDA FUNCIONALMENTE (2026-08-26) na branch `sprint/09-workspace-assistencial-linha-tempo`, criada a partir da main pos-merge da Sprint 08; aguardando merge posterior na main.
+- Objetivo entregue: primeira arquitetura visual consolidada da plataforma — App Shell (Topbar + GlobalSidebar, `src/components/app-shell/`) para o workspace autenticado e Workspace do Paciente (PatientHeader + PatientSidebar, `src/components/patient-workspace/`) para a navegacao clinica — sem alterar NENHUMA migration, RLS, RBAC, capabilities ou cookie, e sem implementar nenhum dominio clinico novo (exames/imagens/prescricao/pareceres/sinais vitais/documentos permanecem "Em breve", visiveis porem desabilitados, sem link quebrado nem dado falso).
+- `src/app/(protected)/layout.tsx` (novo) envolve todas as rotas `/painel/**` com o AppShell, resolvendo capabilities uma unica vez por requisicao SOMENTE para decidir o menu; cada pagina continua chamando `requirePortalAccess()` e seu proprio resolver normalmente, sem nenhum gate removido ou contornado. `ConditionalSiteChrome` (decide por pathname) mantem o cabecalho/rodape de marketing nas rotas publicas e da lugar ao AppShell somente em `/painel/**`, sem mover nenhuma rota.
+- Resumo clinico redesenhado como dashboard (blocos ClinicalCard); Evolucoes ganhou filtro por disciplina e agrupamento por data; nova aba Movimentacoes lista o historico de todos os episodios exclusivamente derivado de `bed_occupancies`; nova `ClinicalTimeline` (linha do tempo DERIVADA, nunca fonte da verdade - nenhuma tabela nova) integrada ao Resumo. Nenhuma regra de draft/finalized/addendum ou de ocupacao foi alterada.
+- Resultado validado da Sprint 09: 801 testes unitarios aprovados (novas suites `nav-items`, `app-shell`, `patient-workspace`, `clinical-timeline`, `sprint-09-static-security`; nenhuma suite anterior precisou de atualizacao); sem migration nova, pgTAP identico ao da Sprint 08 (588 verificacoes); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 18/18 verificacoes) cobrindo App Shell, workspace do paciente, modulos futuros desabilitados sem navegacao, Resumo/Evolucoes/Movimentacoes/Episodios.
+- DIFERIDOS com registro (DEC-063): eventos de adendo na linha do tempo; linha do tempo cobrindo mais de um episodio; migracao das abas do paciente para rotas proprias; retrofit do componente `AccessState` nas paginas de sprints anteriores.
+- Sprint 10 NAO foi iniciada.
 
 ## Observacao sobre Sprint 06 e Sprint 13
 
