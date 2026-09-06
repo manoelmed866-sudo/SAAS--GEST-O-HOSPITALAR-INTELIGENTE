@@ -7,16 +7,20 @@ import {
   createLaboratoryOrderAction,
   createLaboratoryResultAction,
   createLaboratoryResultCorrectionAction,
+  finalizeLaboratoryResultAction,
   markLaboratoryOrderCollectedAction,
 } from "./laboratory-exam-actions";
 
-// Sprint 11 - Controles cliente de exames laboratoriais e resultados
+// Sprint 11 / 11B - Controles cliente de exames laboratoriais e resultados
 //
 // Envia SOMENTE referencias opacas (episodeRef/patientRef/orderRef/itemRef/
-// correctsResultRef) e valores de formulario. Nenhum hospitalId,
-// organizationId, UUID, papel ou permissao trafega pelo navegador. Correcao
-// NUNCA edita: abre um novo formulario pre-preenchido apenas como
-// conveniencia visual, que gera um NOVO registro ao salvar.
+// preliminaryResultRef/correctsResultRef) e valores de formulario. Nenhum
+// hospitalId, organizationId, UUID, papel ou permissao trafega pelo
+// navegador. Um resultado e sempre 1+ componentes (1 = exame simples, N =
+// painel) - o mesmo formulario de componentes e reusado em registrar,
+// finalizar e corrigir. Finalizacao e correcao NUNCA editam: abrem um novo
+// formulario pre-preenchido apenas como conveniencia visual, que gera um
+// NOVO registro (cabecalho + componentes) ao salvar.
 
 const INITIAL_STATE: LaboratoryExamMutationState = { status: "idle" };
 
@@ -123,51 +127,65 @@ export function CancelOrderControl({ orderRef, patientRef }: { orderRef: string;
   );
 }
 
-// === Registrar resultado (numérico ou texto) e sua correção ====================
+// === Componentes de um resultado (1 = exame simples, N = painel) ===============
 
-export type LaboratoryResultFormDefaults = {
-  resultedAt?: string;
+export type LaboratoryComponentFormDefaults = {
+  componentName: string;
+  localCode: string | null;
   resultType: "numeric" | "text";
   numericValue: number | null;
   textValue: string | null;
   unit: string | null;
   referenceRangeText: string | null;
   sourceFlag: string | null;
-  status: "preliminary" | "final";
 };
 
-const EMPTY_RESULT_DEFAULTS: LaboratoryResultFormDefaults = {
-  resultType: "numeric",
-  numericValue: null,
-  textValue: null,
-  unit: null,
-  referenceRangeText: null,
-  sourceFlag: null,
-  status: "final",
-};
+function emptyComponentDefaults(componentName = ""): LaboratoryComponentFormDefaults {
+  return {
+    componentName,
+    localCode: null,
+    resultType: "numeric",
+    numericValue: null,
+    textValue: null,
+    unit: null,
+    referenceRangeText: null,
+    sourceFlag: null,
+  };
+}
 
-function ResultFormFields({
+function ComponentFieldSet({
+  index,
   defaults,
   isPending,
+  showComponentName,
 }: {
-  defaults: LaboratoryResultFormDefaults;
+  index: number;
+  defaults: LaboratoryComponentFormDefaults;
   isPending: boolean;
+  showComponentName: boolean;
 }) {
   const [resultType, setResultType] = useState<"numeric" | "text">(defaults.resultType);
-  const [resultedAt] = useState(() => defaults.resultedAt ?? toDatetimeLocalValue(new Date()));
 
   return (
-    <>
+    <fieldset>
+      <legend>{showComponentName ? `Componente ${index + 1}` : "Resultado"}</legend>
+
       <label>
-        Data/hora do resultado
-        <input disabled={isPending} name="resultedAt" required type="datetime-local" defaultValue={resultedAt} />
+        {showComponentName ? "Nome do componente" : "Componente"}
+        <input
+          defaultValue={defaults.componentName}
+          disabled={isPending}
+          name="componentName"
+          required
+          type="text"
+        />
       </label>
 
       <label>
         Tipo
         <select
           disabled={isPending}
-          name="resultType"
+          name="componentResultType"
           onChange={(event) => setResultType(event.target.value as "numeric" | "text")}
           value={resultType}
         >
@@ -184,7 +202,7 @@ function ResultFormFields({
               defaultValue={defaults.numericValue ?? ""}
               disabled={isPending}
               inputMode="decimal"
-              name="numericValue"
+              name="componentNumericValue"
               required
               step="any"
               type="number"
@@ -192,13 +210,13 @@ function ResultFormFields({
           </label>
           <label>
             Unidade
-            <input defaultValue={defaults.unit ?? ""} disabled={isPending} name="unit" type="text" />
+            <input defaultValue={defaults.unit ?? ""} disabled={isPending} name="componentUnit" type="text" />
           </label>
         </>
       ) : (
         <label>
           Resultado (texto)
-          <textarea defaultValue={defaults.textValue ?? ""} disabled={isPending} name="textValue" required />
+          <textarea defaultValue={defaults.textValue ?? ""} disabled={isPending} name="componentTextValue" required />
         </label>
       )}
 
@@ -207,35 +225,70 @@ function ResultFormFields({
         <input
           defaultValue={defaults.referenceRangeText ?? ""}
           disabled={isPending}
-          name="referenceRangeText"
+          name="componentReferenceRangeText"
           type="text"
         />
       </label>
       <label>
         Flag informada pelo laboratório (opcional)
-        <input defaultValue={defaults.sourceFlag ?? ""} disabled={isPending} name="sourceFlag" type="text" />
+        <input
+          defaultValue={defaults.sourceFlag ?? ""}
+          disabled={isPending}
+          name="componentSourceFlag"
+          type="text"
+        />
       </label>
-      <label>
-        Status
-        <select disabled={isPending} name="status" defaultValue={defaults.status}>
-          <option value="preliminary">Preliminar</option>
-          <option value="final">Final</option>
-        </select>
-      </label>
+    </fieldset>
+  );
+}
+
+function ComponentFieldSets({
+  initialDefaults,
+  isPending,
+}: {
+  initialDefaults: LaboratoryComponentFormDefaults[];
+  isPending: boolean;
+}) {
+  const [components, setComponents] = useState(initialDefaults);
+
+  return (
+    <>
+      {components.map((defaults, index) => (
+        <ComponentFieldSet
+          defaults={defaults}
+          index={index}
+          isPending={isPending}
+          key={index}
+          showComponentName
+        />
+      ))}
+      <button
+        className="button button--secondary"
+        disabled={isPending}
+        onClick={() => setComponents((current) => [...current, emptyComponentDefaults()])}
+        type="button"
+      >
+        + Adicionar componente
+      </button>
     </>
   );
 }
+
+// === Registrar resultado (primeiro resultado de um item) =======================
 
 export function CreateLaboratoryResultForm({
   orderRef,
   itemRef,
   patientRef,
+  examName,
 }: {
   orderRef: string;
   itemRef: string;
   patientRef: string;
+  examName: string;
 }) {
   const [state, formAction, isPending] = useActionState(createLaboratoryResultAction, INITIAL_STATE);
+  const [resultedAt] = useState(() => toDatetimeLocalValue(new Date()));
 
   return (
     <details className="referral-form">
@@ -244,7 +297,21 @@ export function CreateLaboratoryResultForm({
         <input name="orderRef" type="hidden" value={orderRef} />
         <input name="itemRef" type="hidden" value={itemRef} />
         <input name="patientRef" type="hidden" value={patientRef} />
-        <ResultFormFields defaults={EMPTY_RESULT_DEFAULTS} isPending={isPending} />
+
+        <label>
+          Data/hora do resultado
+          <input disabled={isPending} name="resultedAt" required type="datetime-local" defaultValue={resultedAt} />
+        </label>
+        <label>
+          Status
+          <select disabled={isPending} name="status" defaultValue="final">
+            <option value="preliminary">Preliminar</option>
+            <option value="final">Final</option>
+          </select>
+        </label>
+
+        <ComponentFieldSets initialDefaults={[emptyComponentDefaults(examName)]} isPending={isPending} />
+
         <button className="button" disabled={isPending} type="submit">
           Registrar
         </button>
@@ -253,6 +320,74 @@ export function CreateLaboratoryResultForm({
     </details>
   );
 }
+
+// === Finalizar resultado preliminar (finalization) ==============================
+
+export function FinalizeLaboratoryResultControl({
+  orderRef,
+  itemRef,
+  patientRef,
+  preliminaryResultRef,
+  defaults,
+}: {
+  orderRef: string;
+  itemRef: string;
+  patientRef: string;
+  preliminaryResultRef: string;
+  defaults: LaboratoryComponentFormDefaults[];
+}) {
+  const [state, formAction, isPending] = useActionState(finalizeLaboratoryResultAction, INITIAL_STATE);
+  const [isFinalizing, setIsFinalizing] = useState(false);
+  const [resultedAt] = useState(() => toDatetimeLocalValue(new Date()));
+
+  if (!isFinalizing) {
+    return (
+      <div className="referral-item__controls">
+        <button
+          className="button button--secondary"
+          disabled={isPending}
+          onClick={() => setIsFinalizing(true)}
+          type="button"
+        >
+          Finalizar resultado
+        </button>
+        <MutationMessage state={state} />
+      </div>
+    );
+  }
+
+  return (
+    <form action={formAction} className="referral-form">
+      <input name="orderRef" type="hidden" value={orderRef} />
+      <input name="itemRef" type="hidden" value={itemRef} />
+      <input name="patientRef" type="hidden" value={patientRef} />
+      <input name="preliminaryResultRef" type="hidden" value={preliminaryResultRef} />
+      <p>Finalização do resultado preliminar. O resultado preliminar é preservado.</p>
+
+      <label>
+        Data/hora do resultado final
+        <input disabled={isPending} name="resultedAt" required type="datetime-local" defaultValue={resultedAt} />
+      </label>
+
+      <ComponentFieldSets initialDefaults={defaults} isPending={isPending} />
+
+      <button className="button" disabled={isPending} type="submit">
+        Salvar resultado final
+      </button>
+      <button
+        className="button button--secondary"
+        disabled={isPending}
+        onClick={() => setIsFinalizing(false)}
+        type="button"
+      >
+        Cancelar
+      </button>
+      <MutationMessage state={state} />
+    </form>
+  );
+}
+
+// === Corrigir resultado final (correction) ======================================
 
 export function CorrectLaboratoryResultControl({
   orderRef,
@@ -265,10 +400,11 @@ export function CorrectLaboratoryResultControl({
   itemRef: string;
   patientRef: string;
   resultRef: string;
-  defaults: LaboratoryResultFormDefaults;
+  defaults: LaboratoryComponentFormDefaults[];
 }) {
   const [state, formAction, isPending] = useActionState(createLaboratoryResultCorrectionAction, INITIAL_STATE);
   const [isCorrecting, setIsCorrecting] = useState(false);
+  const [resultedAt] = useState(() => toDatetimeLocalValue(new Date()));
 
   if (!isCorrecting) {
     return (
@@ -292,8 +428,15 @@ export function CorrectLaboratoryResultControl({
       <input name="itemRef" type="hidden" value={itemRef} />
       <input name="patientRef" type="hidden" value={patientRef} />
       <input name="correctsResultRef" type="hidden" value={resultRef} />
-      <p>Correção de resultado anterior. O resultado original é preservado.</p>
-      <ResultFormFields defaults={defaults} isPending={isPending} />
+      <p>Correção de resultado final anterior. O resultado original é preservado.</p>
+
+      <label>
+        Data/hora da correção
+        <input disabled={isPending} name="resultedAt" required type="datetime-local" defaultValue={resultedAt} />
+      </label>
+
+      <ComponentFieldSets initialDefaults={defaults} isPending={isPending} />
+
       <button className="button" disabled={isPending} type="submit">
         Salvar correção
       </button>

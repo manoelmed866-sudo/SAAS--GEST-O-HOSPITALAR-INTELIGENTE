@@ -95,3 +95,46 @@ Atendido: solicitação/coleta/resultado registrados e apresentados, validados e
 - RBAC clínico próprio (médico/enfermagem/laboratório) e validação de credencial profissional.
 - Interpretação clínica automática de qualquer tipo: faixa de normalidade calculada, alerta, prognóstico, IA. `source_flag`/`reference_range_text` são sempre dado repassado da origem, nunca calculado.
 - Catálogo nacional de exames — nomes de exame são texto livre nesta sprint.
+
+## N. Sprint 11B — Hardening clínico do modelo de resultados (2026-09-06)
+
+O núcleo (seções A-M) resolve exames de UM analito. Exames reais multicomponentes (hemograma, gasometria) exigiam consolidar o modelo antes do merge.
+
+### N.1 Novo modelo: componente como snapshot imutável
+
+Migration `20260901010000_sprint_11_laboratory_result_components.sql` cria `public.laboratory_result_components`:
+
+- **EXAME SOLICITADO (`laboratory_order_items`) != ANALITO/COMPONENTE**; **RESULTADO (`laboratory_results`) = VERSÃO/CABEÇALHO** seriado; **COMPONENTE = VALOR CLÍNICO INDIVIDUAL**, snapshot imutável da versão. 1 componente = exame simples; N componentes = painel — o MESMO modelo, nunca dois modelos paralelos.
+- FK composta `laboratory_result_components_result_chain_fk` amarra `(result_id, order_item_id, order_id, hospital_id, organization_id)` à MESMA linha declarada pelo resultado — impossível, em nível de banco, um componente "vazar" para outro resultado/item/solicitação/hospital/organização.
+- Append-only pela mesma dupla camada já validada nas demais tabelas: grant apenas SELECT/INSERT + trigger estrutural incondicional (`block_laboratory_immutable_mutation`, reaproveitado, `23P08`).
+- Compatibilidade retroativa: um resultado gravado pelo núcleo (sem linha em `laboratory_result_components`) é lido pelo resolver como um componente SINTÉTICO derivado dos campos escalares legados do cabeçalho — a UI nunca distingue "resultado antigo" de "resultado novo com 1 componente". `result_type`/`numeric_value`/`text_value`/`unit`/`reference_range_text`/`source_flag` em `laboratory_results` tornam-se LEGACY/DEPRECATED (constraint `laboratory_results_legacy_scalar_consistency` substitui a XOR original, aceitando também o cabeçalho "vazio"). Nenhum dado existente é tocado; a proteção contra novos writes legados é ARQUITETURAL (a RPC de escrita nunca referencia essas colunas), não um `REVOKE` de grant — avaliado e descartado por quebrar a própria compatibilidade de leitura nos cenários de teste que a simulam.
+
+### N.2 Finalization != Correction
+
+Dois novos campos em `laboratory_results`: `supersedes_result_id`/`supersession_reason` (`finalization`|`correction`), substituindo `corrects_result_id` para NOVAS gravações (o campo legado permanece, nunca mais escrito, sempre lido como `correction` para compatibilidade).
+
+- `enforce_laboratory_result_supersession`: finalization exige predecessor `preliminary` e novo resultado `final`; correction exige predecessor `final` e novo resultado `final` — validado em nível de banco (`check_violation`).
+- Anti-bifurcação: índice único parcial em `supersedes_result_id`, mesma semântica madura já aplicada a `corrects_result_id`.
+- Cadeia validada: A preliminary → B final (finalization) → C final (correction); `auditHistory` preserva A/B/C; `effectiveResult`/`supersededBy` aponta somente para C.
+
+### N.3 Criação atômica
+
+`public.create_laboratory_result_with_components` (SECURITY INVOKER, `set search_path = ''`) grava cabeçalho + N componentes em uma única chamada. Nunca contorna RLS — cada INSERT interno permanece sujeito às policies do usuário chamador; se qualquer inserção falhar, a chamada inteira é revertida (nunca cabeçalho órfão, nunca componente sem cabeçalho). Server Actions (`createLaboratoryResultAction`, a nova `finalizeLaboratoryResultAction`, `createLaboratoryResultCorrectionAction`) chamam exclusivamente essa RPC via um wrapper tipado único (`createLaboratoryResultWithComponents`).
+
+### N.4 Aplicação e UI
+
+- `laboratory-exams.ts`: `LaboratoryResult.components[]` (sempre populado, real ou sintético); `supersededBy: { managementRef, resultedAt, reason }` substitui `isCorrected`.
+- `laboratory-exam-controls.tsx`: `ComponentFieldSets` com "+ Adicionar componente" dinâmico (mesma técnica de fieldsets dinâmicos já usada para itens da solicitação); `FinalizeLaboratoryResultControl` novo.
+- `page.tsx`: badges distintos por motivo de supersessão — preliminar substituído por finalization mostra "Substituído pelo resultado final" (NUNCA "Corrigido"); final substituído por correction mostra "Corrigido" no antigo e "Correção" no novo. Um RESULT gera um evento na timeline, nunca um evento por componente (`buildLaboratoryTimelineEvents` itera `item.results`, não os componentes).
+
+### N.5 Testes e validação
+
+- Unitários: 987 aprovados (25 adicionados/ajustados nesta etapa: RPC atômica, painel multicomponente, finalização, resolver com componente sintético, static-security da nova migration).
+- pgTAP: `016-sprint-11-laboratory-exams.test.sql` ampliado NO MESMO ARQUIVO (117 verificações, 100% aprovado) — não criado um `017` separado, por não haver motivo técnico que justificasse.
+- E2E real (Chromium headless via CDP, build de produção): 27/27 verificações — hemograma com 4 componentes; sódio preliminar (138) → finalizado (139) → corrigido (140); badges corretos em cada etapa; resultado efetivo e Resumo Clínico mostrando 140; Linha do Tempo com os três eventos distintos; ausência de UUID clínico.
+- Dois bugs de SCRIPT de E2E (não de produto) diagnosticados e corrigidos durante a validação: (1) cliques síncronos em "+ Adicionar componente" sem aguardar o re-render do React; (2) o mesmo truncamento de minuto do `datetime-local` já documentado nas Sprints 10/11 (o formulário de registro de painel não recebia a margem de segurança "+1 minuto" que os demais formulários do script já usavam).
+- Contaminação local PRÉ-EXISTENTE e não relacionada (uma linha fictícia órfã em `administrative_audit_events`, remanescente de sessão anterior) identificada, confirmada com o usuário e removida — `db:test` retornou à base documentada de três falhas conhecidas.
+
+### N.6 Critério de encerramento (11B)
+
+Atendido: modelo de componentes e supersessão implementado com integridade relacional total, compatibilidade retroativa comprovada por teste dedicado, criação atômica garantida por RPC SECURITY INVOKER, validado em unitários/pgTAP/E2E real. Nenhuma capability nova; nenhum papel clínico novo; nenhuma interpretação automática introduzida. Sprint 11 (núcleo + hardening) permanece SEM MERGE. Sprint 12 e UX-01 NÃO foram iniciadas.

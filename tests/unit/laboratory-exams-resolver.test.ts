@@ -83,6 +83,8 @@ const RESULT_ROWS = [
     created_at: "2026-08-30T10:00:05.000Z",
     reported_by: null,
     corrects_result_id: null,
+    supersedes_result_id: null,
+    supersession_reason: null,
   },
   {
     id: B_ID,
@@ -99,6 +101,8 @@ const RESULT_ROWS = [
     created_at: "2026-08-30T10:05:05.000Z",
     reported_by: null,
     corrects_result_id: A_ID,
+    supersedes_result_id: null,
+    supersession_reason: null,
   },
 ];
 
@@ -116,6 +120,9 @@ function mockSupabase(resultRows: typeof RESULT_ROWS, episodeStatus: "open" | "c
       }
       if (table === "laboratory_results") {
         return { select: () => chain({ data: resultRows, error: null }) };
+      }
+      if (table === "laboratory_result_components") {
+        return { select: () => chain({ data: [], error: null }) };
       }
       if (table === "profiles") {
         return { select: () => chain({ data: [], error: null }) };
@@ -153,11 +160,12 @@ describe("resolveEpisodeLaboratoryOrders - auditoria vs serie efetiva do item", 
     expect(item.effectiveResults).toHaveLength(1);
     expect(item.effectiveResults[0].managementRef).toBe(B_REF);
     expect(item.latestResult?.managementRef).toBe(B_REF);
-    expect(item.latestResult?.numericValue).toBe(139);
+    expect(item.latestResult?.components[0]?.numericValue).toBe(139);
 
     const auditA = item.results.find((r) => r.managementRef === A_REF);
-    expect(auditA?.isCorrected).toBe(true);
-    expect(auditA?.numericValue).toBe(138);
+    expect(auditA?.supersededBy).not.toBeNull();
+    expect(auditA?.supersededBy?.reason).toBe("correction");
+    expect(auditA?.components[0]?.numericValue).toBe(138);
   });
 
   it("resultado unico sem correcao: e o proprio efetivo", async () => {
@@ -172,7 +180,22 @@ describe("resolveEpisodeLaboratoryOrders - auditoria vs serie efetiva do item", 
     const item = result.orders[0].items[0];
     expect(item.results).toHaveLength(1);
     expect(item.effectiveResults).toHaveLength(1);
-    expect(item.results[0].isCorrected).toBe(false);
+    expect(item.results[0].supersededBy).toBeNull();
+  });
+
+  it("resultado legado (sem linha propria em laboratory_result_components) e lido como 1 componente sintetico", async () => {
+    mockCapabilities();
+    mockSupabase([RESULT_ROWS[0]]);
+    const { resolveEpisodeLaboratoryOrders } = await import("@/lib/auth/laboratory-exams");
+
+    const result = await resolveEpisodeLaboratoryOrders(EPISODE_REF);
+
+    expect(result.status).toBe("allowed");
+    if (result.status !== "allowed") return;
+    const item = result.orders[0].items[0];
+    expect(item.results[0].components).toHaveLength(1);
+    expect(item.results[0].components[0].componentName).toBe("Sódio");
+    expect(item.results[0].components[0].numericValue).toBe(138);
   });
 });
 
@@ -187,7 +210,7 @@ describe("resolveEffectiveLaboratoryResults - usa exclusivamente a serie efetiva
     expect(result.status).toBe("allowed");
     if (result.status !== "allowed") return;
     expect(result.entries).toHaveLength(1);
-    expect(result.entries[0].result.numericValue).toBe(139);
+    expect(result.entries[0].result.components[0]?.numericValue).toBe(139);
     expect(result.entries[0].examName).toBe("Sódio");
   });
 });
@@ -203,7 +226,7 @@ describe("resolveLatestLaboratoryResults - limita e usa a serie efetiva", () => 
     expect(result.status).toBe("allowed");
     if (result.status !== "allowed") return;
     expect(result.entries).toHaveLength(1);
-    expect(result.entries[0].result.numericValue).toBe(139);
+    expect(result.entries[0].result.components[0]?.numericValue).toBe(139);
   });
 });
 

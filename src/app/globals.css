@@ -1100,3 +1100,13 @@ h1 {
 .laboratory-result-value {
   font-weight: 700;
 }
+
+.laboratory-result-component {
+  border-top: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+
+.laboratory-result-component:first-child {
+  border-top: none;
+  padding-top: 0;
+}

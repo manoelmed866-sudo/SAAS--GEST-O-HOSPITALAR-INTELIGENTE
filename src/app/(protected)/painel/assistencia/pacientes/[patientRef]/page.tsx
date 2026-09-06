@@ -35,6 +35,7 @@ import {
 import {
   type LaboratoryOrder,
   type LaboratoryOrderStatus,
+  type LaboratoryResultComponent,
   type LaboratoryResultSummaryEntry,
   resolveEffectiveLaboratoryResults,
   resolveEpisodeLaboratoryOrders,
@@ -42,10 +43,12 @@ import {
 import { CreateCareEpisodeForm, EpisodeCloseControl } from "./episode-controls";
 import { CreateClinicalNoteForm } from "./clinical-note-form";
 import {
+  type LaboratoryComponentFormDefaults,
   CancelOrderControl,
   CorrectLaboratoryResultControl,
   CreateLaboratoryOrderForm,
   CreateLaboratoryResultForm,
+  FinalizeLaboratoryResultControl,
   MarkOrderCollectedControl,
 } from "./laboratory-exam-controls";
 import { AssignBedForm, ReleaseBedControl, TransferBedForm } from "./occupancy-controls";
@@ -504,11 +507,68 @@ function formatLaboratoryResultValue(result: {
   return result.textValue ?? "";
 }
 
+// Renderiza o snapshot de componentes de UM resultado: exame simples (1
+// componente) permanece direto, sem repetir o nome do componente (ja
+// exibido pelo nome do item); painel (N componentes) lista cada analito com
+// seu proprio nome, valor, unidade, faixa de referencia e flag.
+function renderLaboratoryResultComponents(components: LaboratoryResultComponent[]) {
+  if (components.length === 0) {
+    return <EmptyState message="Sem componentes registrados." />;
+  }
+
+  if (components.length === 1) {
+    const component = components[0];
+    return (
+      <p>
+        <span className="laboratory-result-value">{formatLaboratoryResultValue(component)}</span>{" "}
+        {component.referenceRangeText !== null ? `(ref.: ${component.referenceRangeText}) ` : ""}
+        {component.sourceFlag !== null ? `· Flag informada pelo laboratório: ${component.sourceFlag} ` : ""}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="referral-list">
+      {components.map((component) => (
+        <li className="laboratory-result-component" key={component.managementRef}>
+          <span className="referral-item__name">{component.componentName}</span>{" "}
+          <span className="laboratory-result-value">{formatLaboratoryResultValue(component)}</span>
+          {component.referenceRangeText !== null ? <> (ref.: {component.referenceRangeText})</> : null}
+          {component.sourceFlag !== null ? <> · Flag informada pelo laboratório: {component.sourceFlag}</> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function toComponentFormDefaults(component: LaboratoryResultComponent): LaboratoryComponentFormDefaults {
+  return {
+    componentName: component.componentName,
+    localCode: component.localCode,
+    resultType: component.resultType,
+    numericValue: component.numericValue,
+    textValue: component.textValue,
+    unit: component.unit,
+    referenceRangeText: component.referenceRangeText,
+    sourceFlag: component.sourceFlag,
+  };
+}
+
 function buildLaboratoryOrderPreview(order: LaboratoryOrder): string | undefined {
   const names = order.items.map((item) => item.examName);
   return names.length > 0 ? names.join(" · ") : undefined;
 }
 
+function formatComponentsSummary(components: LaboratoryResultComponent[]): string {
+  if (components.length <= 1) {
+    return components.map((component) => formatLaboratoryResultValue(component)).join("");
+  }
+  return components.map((component) => `${component.componentName} ${formatLaboratoryResultValue(component)}`).join(" · ");
+}
+
+// Um RESULT (versao/cabecalho) gera UM evento na timeline, nunca um evento
+// por componente - um hemograma com 4 componentes continua sendo UM evento
+// "Resultado final disponível".
 function buildLaboratoryTimelineEvents(orders: LaboratoryOrder[]): ClinicalTimelineEvent[] {
   const events: ClinicalTimelineEvent[] = [];
 
@@ -533,25 +593,25 @@ function buildLaboratoryTimelineEvents(orders: LaboratoryOrder[]): ClinicalTimel
 
     for (const item of order.items) {
       for (const result of item.results) {
-        if (result.correctsResultRef !== null) {
-          const correctedAtLabel =
-            result.correctsResultResultedAt !== null ? formatDateTime(result.correctsResultResultedAt) : "";
+        const summary = formatComponentsSummary(result.components);
+
+        if (result.supersessionReason === "correction") {
+          // Evento DOCUMENTAL: usa createdAt (instante em que a correcao foi
+          // registrada), nunca resultedAt como se fosse uma nova afericao no
+          // instante errado.
           events.push({
             id: `lab-result-${result.managementRef}`,
             kind: "lab",
             title: "Correção de resultado",
-            meta: `Corrige resultado de ${item.examName} de ${correctedAtLabel} · ${formatLaboratoryResultValue(result)}`,
+            meta: `${item.examName}: ${summary}`,
             occurredAt: result.createdAt,
           });
         } else {
           events.push({
             id: `lab-result-${result.managementRef}`,
             kind: "lab",
-            title:
-              result.status === "final"
-                ? `Resultado final${result.isCorrected ? " (corrigido)" : ""}`
-                : `Resultado preliminar${result.isCorrected ? " (corrigido)" : ""}`,
-            meta: `${item.examName}: ${formatLaboratoryResultValue(result)}`,
+            title: result.status === "final" ? "Resultado final disponível" : "Resultado preliminar disponível",
+            meta: `${item.examName}: ${summary}`,
             occurredAt: result.resultedAt,
           });
         }
@@ -562,7 +622,7 @@ function buildLaboratoryTimelineEvents(orders: LaboratoryOrder[]): ClinicalTimel
   return events;
 }
 
-function renderLaboratoryResultsSummary(entries: { examName: string; result: { resultedAt: string; resultType: "numeric" | "text"; numericValue: number | null; textValue: string | null; unit: string | null } }[], patientRef: string) {
+function renderLaboratoryResultsSummary(entries: LaboratoryResultSummaryEntry[], patientRef: string) {
   if (entries.length === 0) {
     return <EmptyState message="Nenhum exame recente." />;
   }
@@ -573,7 +633,11 @@ function renderLaboratoryResultsSummary(entries: { examName: string; result: { r
         {entries.map((entry) => (
           <li className="referral-item" key={`${entry.examName}-${entry.result.resultedAt}`}>
             <span className="referral-item__name">{entry.examName}</span>{" "}
-            <span className="laboratory-result-value">{formatLaboratoryResultValue(entry.result)}</span>
+            <span className="laboratory-result-value">
+              {entry.result.components.length === 1
+                ? formatLaboratoryResultValue(entry.result.components[0])
+                : "Resultado disponível"}
+            </span>
             <p>{formatDateTime(entry.result.resultedAt)}</p>
           </li>
         ))}
@@ -1094,22 +1158,24 @@ async function renderExamsTab(
                     {item.latestResult === null ? (
                       <EmptyState message="Sem resultado." />
                     ) : (
-                      <p>
-                        <span className="laboratory-result-value">
-                          {formatLaboratoryResultValue(item.latestResult)}
-                        </span>{" "}
-                        {item.latestResult.referenceRangeText !== null
-                          ? `(ref.: ${item.latestResult.referenceRangeText}) `
-                          : ""}
-                        {item.latestResult.sourceFlag !== null
-                          ? `· Flag informada pelo laboratório: ${item.latestResult.sourceFlag} `
-                          : ""}
-                        · {item.latestResult.status === "final" ? "Resultado final" : "Resultado preliminar"}
-                      </p>
+                      <>
+                        {renderLaboratoryResultComponents(item.latestResult.components)}
+                        <p>{item.latestResult.status === "final" ? "Resultado final" : "Resultado preliminar"}</p>
+                        {canWrite && order.status !== "cancelled" && item.latestResult.status === "preliminary" ? (
+                          <FinalizeLaboratoryResultControl
+                            defaults={item.latestResult.components.map(toComponentFormDefaults)}
+                            itemRef={item.managementRef}
+                            orderRef={order.managementRef}
+                            patientRef={patientRef}
+                            preliminaryResultRef={item.latestResult.managementRef}
+                          />
+                        ) : null}
+                      </>
                     )}
 
                     {canWrite && order.status !== "cancelled" ? (
                       <CreateLaboratoryResultForm
+                        examName={item.examName}
                         itemRef={item.managementRef}
                         orderRef={order.managementRef}
                         patientRef={patientRef}
@@ -1121,36 +1187,34 @@ async function renderExamsTab(
                         {item.results.map((result) => (
                           <li className="referral-item" key={result.managementRef}>
                             <span className="referral-item__name">{formatDateTime(result.resultedAt)}</span>{" "}
-                            {result.isCorrected ? <StatusBadge tone="warning">Corrigido</StatusBadge> : null}
-                            {result.correctsResultRef !== null ? (
+                            {result.supersededBy !== null && result.supersededBy.reason === "finalization" ? (
+                              <StatusBadge tone="neutral">Substituído pelo resultado final</StatusBadge>
+                            ) : null}
+                            {result.supersededBy !== null && result.supersededBy.reason === "correction" ? (
+                              <StatusBadge tone="warning">Corrigido</StatusBadge>
+                            ) : null}
+                            {result.supersessionReason === "correction" ? (
                               <StatusBadge tone="neutral">Correção</StatusBadge>
                             ) : null}
-                            {result.isCorrected ? <p>Este resultado foi posteriormente corrigido.</p> : null}
-                            {result.correctsResultRef !== null ? (
+                            {result.supersededBy !== null && result.supersededBy.reason === "correction" ? (
+                              <p>Este resultado foi posteriormente corrigido.</p>
+                            ) : null}
+                            {result.supersessionReason !== null && result.supersedesResultResultedAt !== null ? (
                               <p>
-                                Corrige resultado de{" "}
-                                {result.correctsResultResultedAt !== null
-                                  ? formatDateTime(result.correctsResultResultedAt)
-                                  : ""}
-                                .
+                                {result.supersessionReason === "finalization"
+                                  ? "Substitui resultado preliminar de "
+                                  : "Corrige resultado final de "}
+                                {formatDateTime(result.supersedesResultResultedAt)}.
                               </p>
                             ) : null}
-                            <p>
-                              <span className="laboratory-result-value">{formatLaboratoryResultValue(result)}</span>{" "}
-                              {result.status === "final" ? "Resultado final" : "Resultado preliminar"}
-                            </p>
-                            {canWrite && order.status !== "cancelled" && !result.isCorrected ? (
+                            {renderLaboratoryResultComponents(result.components)}
+                            <p>{result.status === "final" ? "Resultado final" : "Resultado preliminar"}</p>
+                            {canWrite &&
+                            order.status !== "cancelled" &&
+                            result.supersededBy === null &&
+                            result.status === "final" ? (
                               <CorrectLaboratoryResultControl
-                                defaults={{
-                                  resultedAt: toDatetimeLocalValue(new Date(result.resultedAt)),
-                                  resultType: result.resultType,
-                                  numericValue: result.numericValue,
-                                  textValue: result.textValue,
-                                  unit: result.unit,
-                                  referenceRangeText: result.referenceRangeText,
-                                  sourceFlag: result.sourceFlag,
-                                  status: result.status,
-                                }}
+                                defaults={result.components.map(toComponentFormDefaults)}
                                 itemRef={item.managementRef}
                                 orderRef={order.managementRef}
                                 patientRef={patientRef}

@@ -127,7 +127,11 @@ select ok(exists (select 1 from pg_constraint where conname = 'laboratory_orders
 select ok(exists (select 1 from pg_constraint where conname = 'laboratory_order_items_order_hospital_organization_fk'), 'FK composta item -> solicitacao existe');
 select ok(exists (select 1 from pg_constraint where conname = 'laboratory_results_item_order_hospital_org_fk'), 'FK composta resultado -> item da MESMA solicitacao existe');
 select ok(exists (select 1 from pg_constraint where conname = 'laboratory_results_corrects_result_item_patient_episode_hospital_org_fk'), 'FK composta self-referencial de correcao existe');
-select ok(exists (select 1 from pg_constraint where conname = 'laboratory_results_numeric_xor_text'), 'constraint numeric XOR text existe');
+-- Sprint 11B substitui a constraint original por
+-- laboratory_results_legacy_scalar_consistency (aceita tambem cabecalho
+-- "vazio", necessario para resultados novos que gravam o valor clinico
+-- exclusivamente em laboratory_result_components).
+select ok(exists (select 1 from pg_constraint where conname = 'laboratory_results_legacy_scalar_consistency'), 'constraint numeric XOR text (com cabecalho legado opcional) existe');
 select ok(
   exists (select 1 from pg_class where relname = 'laboratory_results_corrects_result_id_unique' and relkind = 'i'),
   'indice unico parcial de corrects_result_id existe (cadeia linear, sem bifurcacao)'
@@ -547,6 +551,346 @@ select throws_ok(
   null,
   'resultado apontando para item de OUTRA solicitacao e rejeitado pela FK composta'
 );
+
+-- === Sprint 11B: laboratory_result_components, RPC atomica, finalizacao e ====
+-- correcao (finalization != correction) ========================================
+-- Sessao ainda autenticada como hospital_admin (972) do hospital A1.
+
+select has_table('public', 'laboratory_result_components', 'laboratory_result_components existe');
+select ok((select relrowsecurity from pg_class where relname = 'laboratory_result_components' and relnamespace = 'public'::regnamespace), 'RLS habilitado em laboratory_result_components');
+select ok(not has_table_privilege('authenticated', 'public.laboratory_result_components', 'DELETE'), 'authenticated nao possui DELETE em laboratory_result_components');
+select ok(not has_table_privilege('authenticated', 'public.laboratory_result_components', 'UPDATE'), 'authenticated nao possui UPDATE em laboratory_result_components');
+select ok(exists (select 1 from pg_constraint where conname = 'laboratory_result_components_result_chain_fk'), 'FK composta componente -> resultado/item/order/hospital/organization existe');
+select ok(exists (select 1 from pg_constraint where conname = 'laboratory_result_components_numeric_xor_text'), 'constraint numeric XOR text de componente existe');
+select ok(exists (select 1 from pg_constraint where conname = 'laboratory_results_supersedes_pair'), 'par supersedes_result_id/supersession_reason existe');
+select ok(
+  exists (select 1 from pg_class where relname = 'laboratory_results_supersedes_result_id_unique' and relkind = 'i'),
+  'indice unico parcial de supersedes_result_id existe (anti-bifurcacao)'
+);
+
+-- Itens dedicados aos cenarios de componentes/supersessao.
+select lives_ok(
+  $$ do $body$
+     declare v_id uuid;
+     begin
+       insert into public.laboratory_order_items (organization_id, hospital_id, order_id, exam_name)
+       values ('10000000-0000-4000-8000-000000000971', '20000000-0000-4000-8000-000000000971', current_setting('pgtap.order_1')::uuid, 'Glicose')
+       returning id into v_id;
+       perform set_config('pgtap.item_glicose', v_id::text, true);
+     end;
+     $body$ $$,
+  'item (Glicose) aceito na solicitacao'
+);
+select lives_ok(
+  $$ do $body$
+     declare v_id uuid;
+     begin
+       insert into public.laboratory_order_items (organization_id, hospital_id, order_id, exam_name)
+       values ('10000000-0000-4000-8000-000000000971', '20000000-0000-4000-8000-000000000971', current_setting('pgtap.order_1')::uuid, 'Hemograma Painel')
+       returning id into v_id;
+       perform set_config('pgtap.item_painel', v_id::text, true);
+     end;
+     $body$ $$,
+  'item (Hemograma Painel) aceito na solicitacao'
+);
+
+-- RPC atomica: exame simples (1 componente), resultado preliminar.
+select lives_ok(
+  $$ select set_config('pgtap.result_glicose_prelim', (
+       select public.create_laboratory_result_with_components(
+         p_organization_id := '10000000-0000-4000-8000-000000000971',
+         p_hospital_id := '20000000-0000-4000-8000-000000000971',
+         p_patient_id := '50000000-0000-4000-8000-000000000971',
+         p_episode_id := '60000000-0000-4000-8000-000000000971',
+         p_order_id := current_setting('pgtap.order_1')::uuid,
+         p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+         p_status := 'preliminary',
+         p_resulted_at := now(),
+         p_supersedes_result_id := null,
+         p_supersession_reason := null,
+         p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":95,"unit":"mg/dL"}]'::jsonb
+       )
+     )::text, true) $$,
+  'RPC atomica cria resultado preliminar (Glicose 95) com 1 componente'
+);
+select is(
+  (select count(*)::integer from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_prelim')::uuid),
+  1,
+  'exatamente 1 componente foi criado para o resultado preliminar'
+);
+select is(
+  (select status from public.laboratory_results where id = current_setting('pgtap.result_glicose_prelim')::uuid),
+  'preliminary',
+  'o resultado criado via RPC tem status preliminary'
+);
+select is(
+  (select numeric_value from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_prelim')::uuid),
+  95::numeric,
+  'o valor do componente foi gravado corretamente'
+);
+select ok(
+  (select result_type from public.laboratory_results where id = current_setting('pgtap.result_glicose_prelim')::uuid) is null,
+  'o cabecalho do resultado criado via RPC nao grava mais nos campos escalares legados (result_type null)'
+);
+
+-- Atomicidade: RPC com zero componentes nao cria cabecalho orfao.
+select throws_ok(
+  $$ select public.create_laboratory_result_with_components(
+       p_organization_id := '10000000-0000-4000-8000-000000000971',
+       p_hospital_id := '20000000-0000-4000-8000-000000000971',
+       p_patient_id := '50000000-0000-4000-8000-000000000971',
+       p_episode_id := '60000000-0000-4000-8000-000000000971',
+       p_order_id := current_setting('pgtap.order_1')::uuid,
+       p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+       p_status := 'final',
+       p_resulted_at := now(),
+       p_supersedes_result_id := null,
+       p_supersession_reason := null,
+       p_components := '[]'::jsonb
+     ) $$,
+  '23514',
+  null,
+  'RPC rejeita criacao sem nenhum componente'
+);
+select is(
+  (select count(*)::integer from public.laboratory_results where order_item_id = current_setting('pgtap.item_glicose')::uuid and status = 'final'),
+  0,
+  'atomicidade: a tentativa sem componentes nao deixou nenhum cabecalho orfao (rollback completo)'
+);
+
+-- Painel multicomponente (hemograma): N componentes em uma unica chamada atomica.
+select lives_ok(
+  $$ select set_config('pgtap.result_painel', (
+       select public.create_laboratory_result_with_components(
+         p_organization_id := '10000000-0000-4000-8000-000000000971',
+         p_hospital_id := '20000000-0000-4000-8000-000000000971',
+         p_patient_id := '50000000-0000-4000-8000-000000000971',
+         p_episode_id := '60000000-0000-4000-8000-000000000971',
+         p_order_id := current_setting('pgtap.order_1')::uuid,
+         p_order_item_id := current_setting('pgtap.item_painel')::uuid,
+         p_status := 'final',
+         p_resulted_at := now(),
+         p_supersedes_result_id := null,
+         p_supersession_reason := null,
+         p_components := '[
+           {"componentName":"Hemoglobina","resultType":"numeric","numericValue":12.4,"unit":"g/dL","sortOrder":0},
+           {"componentName":"Hematócrito","resultType":"numeric","numericValue":37,"unit":"%","sortOrder":1},
+           {"componentName":"Leucócitos","resultType":"numeric","numericValue":8400,"unit":"/mm³","sortOrder":2},
+           {"componentName":"Plaquetas","resultType":"numeric","numericValue":245000,"unit":"/mm³","sortOrder":3}
+         ]'::jsonb
+       )
+     )::text, true) $$,
+  'RPC atomica cria resultado de painel (hemograma) com 4 componentes'
+);
+select is(
+  (select count(*)::integer from public.laboratory_result_components where result_id = current_setting('pgtap.result_painel')::uuid),
+  4,
+  'os 4 componentes do painel foram criados atomicamente'
+);
+select is(
+  (select array_agg(component_name order by sort_order) from public.laboratory_result_components where result_id = current_setting('pgtap.result_painel')::uuid),
+  array['Hemoglobina', 'Hematócrito', 'Leucócitos', 'Plaquetas'],
+  'a ordem dos componentes do painel e preservada via sort_order'
+);
+
+-- Componente numeric XOR text (via RPC).
+select throws_ok(
+  $$ select public.create_laboratory_result_with_components(
+       p_organization_id := '10000000-0000-4000-8000-000000000971',
+       p_hospital_id := '20000000-0000-4000-8000-000000000971',
+       p_patient_id := '50000000-0000-4000-8000-000000000971',
+       p_episode_id := '60000000-0000-4000-8000-000000000971',
+       p_order_id := current_setting('pgtap.order_1')::uuid,
+       p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+       p_status := 'final',
+       p_resulted_at := now(),
+       p_supersedes_result_id := null,
+       p_supersession_reason := null,
+       p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":95,"textValue":"tambem texto"}]'::jsonb
+     ) $$,
+  '23514',
+  null,
+  'componente com numeric e text simultaneos e rejeitado (numeric XOR text)'
+);
+
+-- FINALIZATION: preliminar -> final (mecanismo distinto de correction).
+select lives_ok(
+  $$ select set_config('pgtap.result_glicose_final', (
+       select public.create_laboratory_result_with_components(
+         p_organization_id := '10000000-0000-4000-8000-000000000971',
+         p_hospital_id := '20000000-0000-4000-8000-000000000971',
+         p_patient_id := '50000000-0000-4000-8000-000000000971',
+         p_episode_id := '60000000-0000-4000-8000-000000000971',
+         p_order_id := current_setting('pgtap.order_1')::uuid,
+         p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+         p_status := 'final',
+         p_resulted_at := now(),
+         p_supersedes_result_id := current_setting('pgtap.result_glicose_prelim')::uuid,
+         p_supersession_reason := 'finalization',
+         p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":96,"unit":"mg/dL"}]'::jsonb
+       )
+     )::text, true) $$,
+  'finalizacao (preliminar -> final) e aceita'
+);
+select is(
+  (select numeric_value from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_prelim')::uuid),
+  95::numeric,
+  'o resultado preliminar permanece preservado (snapshot imutavel) apos a finalizacao'
+);
+
+-- Anti-bifurcacao: uma segunda supersessao direta do MESMO preliminar e rejeitada.
+select throws_ok(
+  $$ select public.create_laboratory_result_with_components(
+       p_organization_id := '10000000-0000-4000-8000-000000000971',
+       p_hospital_id := '20000000-0000-4000-8000-000000000971',
+       p_patient_id := '50000000-0000-4000-8000-000000000971',
+       p_episode_id := '60000000-0000-4000-8000-000000000971',
+       p_order_id := current_setting('pgtap.order_1')::uuid,
+       p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+       p_status := 'final',
+       p_resulted_at := now(),
+       p_supersedes_result_id := current_setting('pgtap.result_glicose_prelim')::uuid,
+       p_supersession_reason := 'finalization',
+       p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":97,"unit":"mg/dL"}]'::jsonb
+     ) $$,
+  '23505',
+  null,
+  'bifurcacao de supersessao (segunda finalizacao direta do mesmo preliminar) e rejeitada'
+);
+
+-- finalization exige predecessor preliminary; combinacao invalida e rejeitada.
+select throws_ok(
+  $$ select public.create_laboratory_result_with_components(
+       p_organization_id := '10000000-0000-4000-8000-000000000971',
+       p_hospital_id := '20000000-0000-4000-8000-000000000971',
+       p_patient_id := '50000000-0000-4000-8000-000000000971',
+       p_episode_id := '60000000-0000-4000-8000-000000000971',
+       p_order_id := current_setting('pgtap.order_1')::uuid,
+       p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+       p_status := 'final',
+       p_resulted_at := now(),
+       p_supersedes_result_id := current_setting('pgtap.result_glicose_final')::uuid,
+       p_supersession_reason := 'finalization',
+       p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":98,"unit":"mg/dL"}]'::jsonb
+     ) $$,
+  '23514',
+  null,
+  'finalization com predecessor ja final (nao preliminary) e rejeitada'
+);
+
+-- CORRECTION: final -> final corrigido (mecanismo distinto de finalization).
+select lives_ok(
+  $$ select set_config('pgtap.result_glicose_corrected', (
+       select public.create_laboratory_result_with_components(
+         p_organization_id := '10000000-0000-4000-8000-000000000971',
+         p_hospital_id := '20000000-0000-4000-8000-000000000971',
+         p_patient_id := '50000000-0000-4000-8000-000000000971',
+         p_episode_id := '60000000-0000-4000-8000-000000000971',
+         p_order_id := current_setting('pgtap.order_1')::uuid,
+         p_order_item_id := current_setting('pgtap.item_glicose')::uuid,
+         p_status := 'final',
+         p_resulted_at := now(),
+         p_supersedes_result_id := current_setting('pgtap.result_glicose_final')::uuid,
+         p_supersession_reason := 'correction',
+         p_components := '[{"componentName":"Glicose","resultType":"numeric","numericValue":99,"unit":"mg/dL"}]'::jsonb
+       )
+     )::text, true) $$,
+  'correcao (final -> final corrigido) e aceita'
+);
+select is(
+  (select numeric_value from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_final')::uuid),
+  96::numeric,
+  'o resultado final original permanece preservado (snapshot imutavel) apos a correcao'
+);
+
+-- correction exige predecessor final (nao preliminary).
+select throws_ok(
+  $$ select public.create_laboratory_result_with_components(
+       p_organization_id := '10000000-0000-4000-8000-000000000971',
+       p_hospital_id := '20000000-0000-4000-8000-000000000971',
+       p_patient_id := '50000000-0000-4000-8000-000000000971',
+       p_episode_id := '60000000-0000-4000-8000-000000000971',
+       p_order_id := current_setting('pgtap.order_1')::uuid,
+       p_order_item_id := current_setting('pgtap.item_hemograma')::uuid,
+       p_status := 'final',
+       p_resulted_at := now(),
+       p_supersedes_result_id := current_setting('pgtap.result_text')::uuid,
+       p_supersession_reason := 'correction',
+       p_components := '[{"componentName":"Hemograma","resultType":"text","textValue":"corrigido indevidamente"}]'::jsonb
+     ) $$,
+  '23514',
+  null,
+  'correction com predecessor preliminary (nao final) e rejeitada'
+);
+
+-- Compatibilidade: os dois mecanismos (legado corrects_result_id, novo
+-- supersedes_result_id/supersession_reason) nunca se misturam na mesma
+-- linha. A cadeia A -> B -> C acima (corrects_result_id) representa dado
+-- gravado antes desta sprint; a cadeia Glicose acima (supersedes_result_id)
+-- representa escrita NOVA.
+select is(
+  (select corrects_result_id from public.laboratory_results where id = current_setting('pgtap.result_glicose_final')::uuid),
+  null::uuid,
+  'a finalizacao criada via RPC nunca escreve no campo legado corrects_result_id'
+);
+select is(
+  (select supersedes_result_id from public.laboratory_results where id = current_setting('pgtap.result_b')::uuid),
+  null::uuid,
+  'a correcao legada (B corrige A) nunca escreve no campo novo supersedes_result_id'
+);
+
+-- Auditor: le componentes, nao insere.
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000973', true);
+select is(
+  (select count(*)::integer from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_prelim')::uuid),
+  1,
+  'auditor consegue ler componentes (laboratory_exams.read)'
+);
+select throws_ok(
+  $$ insert into public.laboratory_result_components (organization_id, hospital_id, result_id, order_id, order_item_id, component_name, result_type, numeric_value)
+     values ('10000000-0000-4000-8000-000000000971', '20000000-0000-4000-8000-000000000971', current_setting('pgtap.result_glicose_prelim')::uuid, current_setting('pgtap.order_1')::uuid, current_setting('pgtap.item_glicose')::uuid, 'Extra', 'numeric', 1) $$,
+  '42501',
+  null,
+  'auditor nao possui INSERT em laboratory_result_components (RLS nega)'
+);
+
+-- Isolamento hospitalar de componentes.
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000976', true);
+select is(
+  (select count(*)::integer from public.laboratory_result_components where hospital_id = '20000000-0000-4000-8000-000000000971'),
+  0,
+  'hospital_admin do A2 nao enxerga componentes do A1 (isolamento hospital)'
+);
+
+-- Volta ao contexto de hospital_admin (972) do A1 para o restante do arquivo.
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000972', true);
+
+-- Integridade cross-item/imutabilidade estrutural de componente: exigem
+-- especificar result_id manualmente (sem grant de INSERT dessa coluna para
+-- authenticated) - testado como owner, mesmo padrao ja usado para
+-- laboratory_results/laboratory_order_items acima.
+reset role;
+select throws_ok(
+  $$ insert into public.laboratory_result_components (organization_id, hospital_id, result_id, order_id, order_item_id, component_name, result_type, numeric_value)
+     values ('10000000-0000-4000-8000-000000000971', '20000000-0000-4000-8000-000000000971', current_setting('pgtap.result_glicose_prelim')::uuid, current_setting('pgtap.order_1')::uuid, current_setting('pgtap.item_painel')::uuid, 'Cruzado', 'numeric', 1) $$,
+  '23503',
+  null,
+  'componente apontando para item DIFERENTE do declarado pelo resultado e rejeitado pela FK composta'
+);
+select throws_ok(
+  $$ update public.laboratory_result_components set numeric_value = 999 where result_id = current_setting('pgtap.result_glicose_prelim')::uuid $$,
+  '23P08',
+  null,
+  'imutabilidade estrutural: UPDATE em laboratory_result_components e bloqueado pelo trigger mesmo para o owner'
+);
+select throws_ok(
+  $$ delete from public.laboratory_result_components where result_id = current_setting('pgtap.result_glicose_prelim')::uuid $$,
+  '23P08',
+  null,
+  'imutabilidade estrutural: DELETE em laboratory_result_components e bloqueado pelo trigger mesmo para o owner'
+);
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000972', true);
 
 -- Solicitacao cancelada nao recebe novo resultado; e imutavel (nenhuma
 -- transicao de status posterior).

@@ -1101,6 +1101,93 @@ export type Database = {
           },
         ]
       }
+      laboratory_result_components: {
+        Row: {
+          component_name: string
+          created_at: string
+          hospital_id: string
+          id: string
+          local_code: string | null
+          management_ref: string
+          numeric_value: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          reference_range_text: string | null
+          result_id: string
+          result_type: string
+          sort_order: number
+          source_flag: string | null
+          text_value: string | null
+          unit: string | null
+        }
+        Insert: {
+          component_name: string
+          created_at?: string
+          hospital_id: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          numeric_value?: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          reference_range_text?: string | null
+          result_id: string
+          result_type: string
+          sort_order?: number
+          source_flag?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Update: {
+          component_name?: string
+          created_at?: string
+          hospital_id?: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          numeric_value?: number | null
+          order_id?: string
+          order_item_id?: string
+          organization_id?: string
+          reference_range_text?: string | null
+          result_id?: string
+          result_type?: string
+          sort_order?: number
+          source_flag?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "laboratory_result_components_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "laboratory_result_components_result_chain_fk"
+            columns: [
+              "result_id",
+              "order_item_id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_results"
+            referencedColumns: [
+              "id",
+              "order_item_id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+        ]
+      }
       laboratory_results: {
         Row: {
           corrects_result_id: string | null
@@ -1116,10 +1203,12 @@ export type Database = {
           patient_id: string
           reference_range_text: string | null
           reported_by: string | null
-          result_type: string
+          result_type: string | null
           resulted_at: string
           source_flag: string | null
           status: string
+          supersedes_result_id: string | null
+          supersession_reason: string | null
           text_value: string | null
           unit: string | null
         }
@@ -1137,10 +1226,12 @@ export type Database = {
           patient_id: string
           reference_range_text?: string | null
           reported_by?: string | null
-          result_type: string
+          result_type?: string | null
           resulted_at?: string
           source_flag?: string | null
           status?: string
+          supersedes_result_id?: string | null
+          supersession_reason?: string | null
           text_value?: string | null
           unit?: string | null
         }
@@ -1158,10 +1249,12 @@ export type Database = {
           patient_id?: string
           reference_range_text?: string | null
           reported_by?: string | null
-          result_type?: string
+          result_type?: string | null
           resulted_at?: string
           source_flag?: string | null
           status?: string
+          supersedes_result_id?: string | null
+          supersession_reason?: string | null
           text_value?: string | null
           unit?: string | null
         }
@@ -1236,6 +1329,27 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "laboratory_results_supersedes_item_patient_episode_hospital_org"
+            columns: [
+              "supersedes_result_id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_results"
+            referencedColumns: [
+              "id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
           },
         ]
       }
@@ -1767,6 +1881,22 @@ export type Database = {
           requested_status: string
           target_hospital_id: string
           target_management_ref: string
+        }
+        Returns: string
+      }
+      create_laboratory_result_with_components: {
+        Args: {
+          p_components: Json
+          p_episode_id: string
+          p_hospital_id: string
+          p_order_id: string
+          p_order_item_id: string
+          p_organization_id: string
+          p_patient_id: string
+          p_resulted_at: string
+          p_status: string
+          p_supersedes_result_id: string
+          p_supersession_reason: string
         }
         Returns: string
       }

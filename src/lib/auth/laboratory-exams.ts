@@ -3,31 +3,43 @@ import { resolveActiveHospitalCapabilities } from "@/lib/auth/capabilities";
 import type { ActiveContext } from "@/lib/auth/context";
 import { createClient } from "@/lib/supabase/server";
 
-// Sprint 11 - Resolver server-side de exames laboratoriais e resultados
+// Sprint 11 / 11B - Resolver server-side de exames laboratoriais e resultados
 //
 // Responsabilidade:
 // Resolver, para o hospital ATIVO do usuario autenticado, as solicitacoes de
 // exame de um episodio (com seus itens e resultados), uma solicitacao
 // especifica, os resultados mais recentes (para o Resumo Clinico) e o
 // historico de auditoria completo - tudo DERIVADO exclusivamente de
-// public.laboratory_orders / laboratory_order_items / laboratory_results
-// (resultados append-only). Nenhuma interpretacao clinica: nenhum calculo de
-// faixa normal, nenhuma inferencia de gravidade, nenhum alerta.
+// public.laboratory_orders / laboratory_order_items / laboratory_results /
+// laboratory_result_components (append-only). Nenhuma interpretacao
+// clinica: nenhum calculo de faixa normal, nenhuma inferencia de gravidade,
+// nenhum alerta.
 //
-// Principio central:
-// solicitacao != coleta != resultado; resultado != interpretacao clinica;
-// resultado preliminar != resultado final; resultado corrigido != resultado
-// apagado; valor informado pelo laboratorio != valor calculado pelo sistema.
-// `reference_range_text`/`source_flag` sao SEMPRE dado da ORIGEM (laboratorio),
-// nunca calculados aqui.
+// Principio central (Sprint 11B):
+// EXAME SOLICITADO (laboratory_order_items) != ANALITO/COMPONENTE.
+// RESULTADO (laboratory_results) = VERSAO/CABECALHO seriado; nunca o valor em
+// si. COMPONENTE (laboratory_result_components) = valor clinico individual,
+// snapshot IMUTAVEL daquela versao. 1 componente = exame simples; N
+// componentes = painel (hemograma, gasometria) - mesmo modelo, nunca dois
+// modelos paralelos. Resultados registrados ANTES desta sprint (sem linha em
+// laboratory_result_components, apenas os campos escalares legados do
+// cabecalho) sao lidos como um UNICO componente sintetico derivado desses
+// campos legados - a UI nunca precisa distinguir "resultado antigo" de
+// "resultado novo com 1 componente".
 //
-// AUDIT HISTORY != SERIE CLINICA EFETIVA (mesma semantica madura da Sprint
-// 10, aplicada desde o inicio nesta sprint): todo resultado (original ou
-// correcao) permanece preservado e consultavel (auditoria). Um resultado cujo
-// id aparece como corrects_result_id de OUTRO resultado foi substituido:
-// deixou de ser fonte do valor clinico vigente. `effectiveResults`/
-// `resolveEffectiveLaboratoryResults`/`resolveLatestLaboratoryResults` usam
-// exclusivamente resultados nao substituidos por correcao posterior.
+// PRELIMINAR -> FINAL (finalization) != FINAL -> FINAL CORRIGIDO
+// (correction): dois mecanismos de supersessao distintos, nunca confundidos.
+// O campo legado corrects_result_id (Sprint 11 nucleo) permanece compativel
+// na leitura (sempre tratado como "correction") mas nunca mais gravado - a
+// escrita usa exclusivamente supersedes_result_id/supersession_reason.
+//
+// AUDIT HISTORY != SERIE CLINICA EFETIVA: todo resultado (original,
+// finalizacao ou correcao) permanece preservado e consultavel (auditoria).
+// Um resultado que foi substituido - por finalizacao OU por correcao, pelo
+// mecanismo novo OU pelo legado - deixou de ser fonte do valor clinico
+// vigente. `effectiveResults`/`resolveEffectiveLaboratoryResults`/
+// `resolveLatestLaboratoryResults` usam exclusivamente resultados nao
+// substituidos por uma versao posterior.
 //
 // Origem unica do hospital:
 // O hospital vem EXCLUSIVAMENTE de resolveActiveHospitalCapabilities().
@@ -39,21 +51,42 @@ const OPAQUE_REF_PATTERN = /^[0-9a-f]{32}$/;
 
 export type LaboratoryOrderStatus = "requested" | "collected" | "partially_resulted" | "resulted" | "cancelled";
 
-export type LaboratoryResult = {
+export type LaboratorySupersessionReason = "finalization" | "correction";
+
+export type LaboratoryResultComponent = {
   managementRef: string;
+  localCode: string | null;
+  componentName: string;
   resultType: "numeric" | "text";
   numericValue: number | null;
   textValue: string | null;
   unit: string | null;
   referenceRangeText: string | null;
   sourceFlag: string | null;
+  sortOrder: number;
+};
+
+export type LaboratoryResult = {
+  managementRef: string;
+  // Snapshot IMUTAVEL desta versao: 1 componente = exame simples, N
+  // componentes = painel. Resultados legados (sem linha propria em
+  // laboratory_result_components) aparecem aqui como um unico componente
+  // sintetico, derivado dos campos escalares do cabecalho.
+  components: LaboratoryResultComponent[];
   status: "preliminary" | "final";
   resultedAt: string;
   createdAt: string;
   reportedByDisplayName: string | null;
-  correctsResultRef: string | null;
-  correctsResultResultedAt: string | null;
-  isCorrected: boolean;
+  // Mecanismo de supersessao NOVO (este resultado supera outro).
+  supersedesResultRef: string | null;
+  supersedesResultResultedAt: string | null;
+  supersessionReason: LaboratorySupersessionReason | null;
+  // Mecanismo LEGADO (Sprint 11 nucleo) - somente leitura, nunca mais gravado.
+  legacyCorrectsResultRef: string | null;
+  legacyCorrectsResultResultedAt: string | null;
+  // Este resultado foi substituido por uma versao posterior (finalizacao ou
+  // correcao, novo mecanismo ou legado)? Auditoria != serie efetiva.
+  supersededBy: { managementRef: string; resultedAt: string; reason: LaboratorySupersessionReason } | null;
 };
 
 export type LaboratoryOrderItem = {
@@ -61,11 +94,11 @@ export type LaboratoryOrderItem = {
   examName: string;
   localCode: string | null;
   specimenType: string | null;
-  // Historico de AUDITORIA do item (mais recente primeiro): todo resultado,
-  // original ou correcao, ou posteriormente corrigido.
+  // Historico de AUDITORIA do item (mais recente primeiro): toda versao,
+  // original, finalizacao ou correcao, mesmo ja substituida.
   results: LaboratoryResult[];
-  // Serie EFETIVA do item (mais recente primeiro): exclui resultados
-  // substituidos por correcao posterior.
+  // Serie EFETIVA do item (mais recente primeiro): exclui versoes
+  // substituidas por uma versao posterior.
   effectiveResults: LaboratoryResult[];
   latestResult: LaboratoryResult | null;
 };
@@ -108,7 +141,10 @@ const resultRowSchema = z
     id: z.uuid(),
     order_item_id: z.uuid(),
     management_ref: z.string().regex(OPAQUE_REF_PATTERN),
-    result_type: z.enum(["numeric", "text"]),
+    // Campos legados (cabecalho escalar, Sprint 11 nucleo). Sempre null em
+    // resultados criados a partir da Sprint 11B - o valor clinico vive
+    // exclusivamente em laboratory_result_components.
+    result_type: z.enum(["numeric", "text"]).nullable(),
     numeric_value: z.number().nullable(),
     text_value: z.string().nullable(),
     unit: z.string().nullable(),
@@ -119,6 +155,25 @@ const resultRowSchema = z
     created_at: z.string(),
     reported_by: z.uuid().nullable(),
     corrects_result_id: z.uuid().nullable(),
+    supersedes_result_id: z.uuid().nullable(),
+    supersession_reason: z.enum(["finalization", "correction"]).nullable(),
+  })
+  .strict();
+
+const componentRowSchema = z
+  .object({
+    id: z.uuid(),
+    result_id: z.uuid(),
+    management_ref: z.string().regex(OPAQUE_REF_PATTERN),
+    local_code: z.string().nullable(),
+    component_name: z.string(),
+    result_type: z.enum(["numeric", "text"]),
+    numeric_value: z.number().nullable(),
+    text_value: z.string().nullable(),
+    unit: z.string().nullable(),
+    reference_range_text: z.string().nullable(),
+    source_flag: z.string().nullable(),
+    sort_order: z.number(),
   })
   .strict();
 
@@ -179,8 +234,8 @@ async function resolveEpisodeInternal(
 
 // Carrega, para um episodio, todas as solicitacoes (mais recente primeiro),
 // cada uma ja com seus itens e o historico de resultados de cada item
-// (auditoria + serie efetiva) resolvidos a partir de tres lotes (sem N+1 por
-// linha).
+// (auditoria + serie efetiva), com os componentes de cada resultado
+// resolvidos a partir de quatro lotes (sem N+1 por linha).
 async function loadEpisodeOrders(
   supabase: Awaited<ReturnType<typeof createClient>>,
   hospitalId: string,
@@ -231,6 +286,7 @@ async function loadEpisodeOrders(
 
   const items = parsedItems.data;
   const itemIds = items.map((item) => item.id);
+  const itemNameById = new Map(items.map((item) => [item.id, item.exam_name]));
 
   const resultsQuery =
     itemIds.length === 0
@@ -238,7 +294,7 @@ async function loadEpisodeOrders(
       : await supabase
           .from("laboratory_results")
           .select(
-            "id, order_item_id, management_ref, result_type, numeric_value, text_value, unit, reference_range_text, source_flag, status, resulted_at, created_at, reported_by, corrects_result_id",
+            "id, order_item_id, management_ref, result_type, numeric_value, text_value, unit, reference_range_text, source_flag, status, resulted_at, created_at, reported_by, corrects_result_id, supersedes_result_id, supersession_reason",
           )
           .in("order_item_id", itemIds)
           .order("resulted_at", { ascending: true })
@@ -256,10 +312,69 @@ async function loadEpisodeOrders(
   }
 
   const results = parsedResults.data;
+  const resultIds = results.map((row) => row.id);
+
+  const componentsQuery =
+    resultIds.length === 0
+      ? { data: [], error: null }
+      : await supabase
+          .from("laboratory_result_components")
+          .select(
+            "id, result_id, management_ref, local_code, component_name, result_type, numeric_value, text_value, unit, reference_range_text, source_flag, sort_order",
+          )
+          .in("result_id", resultIds)
+          .order("sort_order", { ascending: true });
+
+  if (componentsQuery.error) {
+    return null;
+  }
+
+  const parsedComponents = z.array(componentRowSchema).safeParse(componentsQuery.data);
+
+  if (!parsedComponents.success) {
+    return null;
+  }
+
+  const componentsByResult = new Map<string, LaboratoryResultComponent[]>();
+  for (const row of parsedComponents.data) {
+    const list = componentsByResult.get(row.result_id) ?? [];
+    list.push({
+      managementRef: row.management_ref,
+      localCode: row.local_code,
+      componentName: row.component_name,
+      resultType: row.result_type,
+      numericValue: row.numeric_value,
+      textValue: row.text_value,
+      unit: row.unit,
+      referenceRangeText: row.reference_range_text,
+      sourceFlag: row.source_flag,
+      sortOrder: row.sort_order,
+    });
+    componentsByResult.set(row.result_id, list);
+  }
+
   const resultById = new Map(results.map((row) => [row.id, row]));
-  const correctedIds = new Set(
-    results.map((row) => row.corrects_result_id).filter((id): id is string => id !== null),
-  );
+
+  // Um resultado foi substituido quando OUTRO resultado o declara como
+  // predecessor - pelo mecanismo novo (supersedes_result_id, com motivo
+  // explicito) ou pelo legado (corrects_result_id, sempre tratado como
+  // "correction", unico motivo que existia antes desta sprint).
+  const supersededByMap = new Map<string, { managementRef: string; resultedAt: string; reason: LaboratorySupersessionReason }>();
+  for (const row of results) {
+    if (row.supersedes_result_id !== null && row.supersession_reason !== null) {
+      supersededByMap.set(row.supersedes_result_id, {
+        managementRef: row.management_ref,
+        resultedAt: row.resulted_at,
+        reason: row.supersession_reason,
+      });
+    } else if (row.corrects_result_id !== null) {
+      supersededByMap.set(row.corrects_result_id, {
+        managementRef: row.management_ref,
+        resultedAt: row.resulted_at,
+        reason: "correction",
+      });
+    }
+  }
 
   const displayNames = await loadDisplayNames(supabase, [
     ...orders.map((order) => order.requested_by),
@@ -268,23 +383,47 @@ async function loadEpisodeOrders(
   ]);
 
   const toResult = (row: z.infer<typeof resultRowSchema>): LaboratoryResult => {
-    const correctedRow = row.corrects_result_id !== null ? resultById.get(row.corrects_result_id) : undefined;
+    const legacyCorrectedRow = row.corrects_result_id !== null ? resultById.get(row.corrects_result_id) : undefined;
+    const supersededRow = row.supersedes_result_id !== null ? resultById.get(row.supersedes_result_id) : undefined;
+    const realComponents = componentsByResult.get(row.id);
+    const examName = itemNameById.get(row.order_item_id) ?? "";
+
+    // Resultado legado (Sprint 11 nucleo): nenhuma linha propria em
+    // laboratory_result_components, mas o cabecalho ainda carrega o valor
+    // escalar. Sintetiza um unico componente equivalente para que a UI
+    // nunca precise distinguir "antigo" de "novo com 1 componente".
+    const components: LaboratoryResultComponent[] =
+      realComponents ??
+      (row.result_type !== null
+        ? [
+            {
+              managementRef: row.management_ref,
+              localCode: null,
+              componentName: examName,
+              resultType: row.result_type,
+              numericValue: row.numeric_value,
+              textValue: row.text_value,
+              unit: row.unit,
+              referenceRangeText: row.reference_range_text,
+              sourceFlag: row.source_flag,
+              sortOrder: 0,
+            },
+          ]
+        : []);
 
     return {
       managementRef: row.management_ref,
-      resultType: row.result_type,
-      numericValue: row.numeric_value,
-      textValue: row.text_value,
-      unit: row.unit,
-      referenceRangeText: row.reference_range_text,
-      sourceFlag: row.source_flag,
+      components,
       status: row.status,
       resultedAt: row.resulted_at,
       createdAt: row.created_at,
       reportedByDisplayName: row.reported_by !== null ? (displayNames.get(row.reported_by) ?? null) : null,
-      correctsResultRef: correctedRow?.management_ref ?? null,
-      correctsResultResultedAt: correctedRow?.resulted_at ?? null,
-      isCorrected: correctedIds.has(row.id),
+      supersedesResultRef: supersededRow?.management_ref ?? null,
+      supersedesResultResultedAt: supersededRow?.resulted_at ?? null,
+      supersessionReason: row.supersession_reason,
+      legacyCorrectsResultRef: legacyCorrectedRow?.management_ref ?? null,
+      legacyCorrectsResultResultedAt: legacyCorrectedRow?.resulted_at ?? null,
+      supersededBy: supersededByMap.get(row.id) ?? null,
     };
   };
 
@@ -299,7 +438,7 @@ async function loadEpisodeOrders(
   for (const item of items) {
     const chronological = resultsByItemChronological.get(item.id) ?? [];
     const auditHistory = [...chronological].reverse();
-    const effective = [...chronological.filter((result) => !result.isCorrected)].reverse();
+    const effective = [...chronological.filter((result) => result.supersededBy === null)].reverse();
 
     const laboratoryItem: LaboratoryOrderItem = {
       managementRef: item.management_ref,

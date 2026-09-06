@@ -183,12 +183,13 @@ function mockSupabaseForResult({
   orderStatus = "collected" as string,
   itemFound = true,
   correctsFound = true,
-  resultInsertError = null as { code?: string } | null,
+  resultRpcError = null as { code?: string } | null,
 } = {}) {
-  const resultInsertSpy = vi.fn().mockReturnValue(Promise.resolve({ error: resultInsertError }));
+  const rpcSpy = vi.fn().mockReturnValue(Promise.resolve({ data: "result-id", error: resultRpcError }));
   const orderUpdateSpy = vi.fn().mockReturnValue({ eq: () => Promise.resolve({ error: null }) });
 
   mocks.createClient.mockResolvedValue({
+    rpc: rpcSpy,
     from: (table: string) => {
       if (table === "laboratory_orders") {
         return {
@@ -229,7 +230,6 @@ function mockSupabaseForResult({
       }
       if (table === "laboratory_results") {
         return {
-          insert: resultInsertSpy,
           select: (cols: string, options?: { head?: boolean }) => {
             if (options?.head) {
               return { eq: () => Promise.resolve({ count: 1, error: null }) };
@@ -242,7 +242,10 @@ function mockSupabaseForResult({
                 eq: () => ({
                   eq: () => ({
                     maybeSingle: () =>
-                      Promise.resolve({ data: correctsFound ? { id: CORRECTS_ID } : null, error: null }),
+                      Promise.resolve({
+                        data: correctsFound ? { id: CORRECTS_ID, status: "final" } : null,
+                        error: null,
+                      }),
                   }),
                 }),
               }),
@@ -254,7 +257,7 @@ function mockSupabaseForResult({
     },
   });
 
-  return { resultInsertSpy, orderUpdateSpy };
+  return { rpcSpy, orderUpdateSpy };
 }
 
 const ORDER_VALID_FIELDS = {
@@ -433,29 +436,45 @@ const NUMERIC_RESULT_FIELDS = {
   itemRef: "d".repeat(32),
   orderRef: "c".repeat(32),
   patientRef: "b".repeat(32),
-  resultType: "numeric",
-  numericValue: "138",
-  unit: "mmol/L",
-  referenceRangeText: "135 - 145 mmol/L",
-  sourceFlag: "",
   status: "final",
   resultedAt: "2026-08-30T10:10",
+  componentName: ["Sódio"],
+  componentResultType: ["numeric"],
+  componentNumericValue: ["138"],
+  componentUnit: ["mmol/L"],
+  componentReferenceRangeText: ["135 - 145 mmol/L"],
+  componentSourceFlag: [""],
 };
 
 const TEXT_RESULT_FIELDS = {
   itemRef: "d".repeat(32),
   orderRef: "c".repeat(32),
   patientRef: "b".repeat(32),
-  resultType: "text",
-  textValue: "Ausência de hemácias",
   status: "final",
   resultedAt: "2026-08-30T10:10",
+  componentName: ["Urina tipo 1"],
+  componentResultType: ["text"],
+  componentTextValue: ["Ausência de hemácias"],
+};
+
+const PANEL_RESULT_FIELDS = {
+  itemRef: "d".repeat(32),
+  orderRef: "c".repeat(32),
+  patientRef: "b".repeat(32),
+  status: "final",
+  resultedAt: "2026-08-30T10:10",
+  componentName: ["Hemoglobina", "Hematócrito"],
+  componentResultType: ["numeric", "numeric"],
+  componentNumericValue: ["12.4", "37"],
+  componentUnit: ["g/dL", "%"],
+  componentReferenceRangeText: ["", ""],
+  componentSourceFlag: ["", ""],
 };
 
 describe("createLaboratoryResultAction", () => {
-  it("registra resultado numerico, nunca aceitando patientId/hospitalId/reportedBy do formData", async () => {
+  it("registra resultado numerico via RPC atomica, nunca aceitando patientId/hospitalId/reportedBy do formData", async () => {
     mockCapabilities();
-    const { resultInsertSpy } = mockSupabaseForResult();
+    const { rpcSpy } = mockSupabaseForResult();
     const { createLaboratoryResultAction } = await importActions();
 
     const result = await createLaboratoryResultAction(
@@ -469,35 +488,58 @@ describe("createLaboratoryResultAction", () => {
     );
 
     expect(result.status).toBe("success");
-    expect(resultInsertSpy).toHaveBeenCalledWith(
+    expect(rpcSpy).toHaveBeenCalledWith(
+      "create_laboratory_result_with_components",
       expect.objectContaining({
-        organization_id: GATE_CONTEXT.organizationId,
-        hospital_id: GATE_CONTEXT.hospitalId,
-        patient_id: PATIENT_ID,
-        episode_id: EPISODE_ID,
-        order_id: ORDER_ID,
-        order_item_id: ITEM_ID,
-        result_type: "numeric",
-        numeric_value: 138,
-        text_value: null,
+        p_organization_id: GATE_CONTEXT.organizationId,
+        p_hospital_id: GATE_CONTEXT.hospitalId,
+        p_patient_id: PATIENT_ID,
+        p_episode_id: EPISODE_ID,
+        p_order_id: ORDER_ID,
+        p_order_item_id: ITEM_ID,
+        p_supersedes_result_id: null,
+        p_supersession_reason: null,
       }),
     );
-    const payload = resultInsertSpy.mock.calls[0][0] as Record<string, unknown>;
-    expect(payload).not.toHaveProperty("reported_by");
-    expect(payload).not.toHaveProperty("id");
+    const payload = rpcSpy.mock.calls[0][1] as { p_components: Record<string, unknown>[] };
+    expect(payload).not.toHaveProperty("p_reported_by");
+    expect(payload.p_components).toHaveLength(1);
+    expect(payload.p_components[0]).toMatchObject({
+      componentName: "Sódio",
+      resultType: "numeric",
+      numericValue: 138,
+      textValue: null,
+    });
   });
 
-  it("registra resultado em texto, nunca preenchendo numeric_value", async () => {
+  it("registra resultado em texto, nunca preenchendo numericValue do componente", async () => {
     mockCapabilities();
-    const { resultInsertSpy } = mockSupabaseForResult();
+    const { rpcSpy } = mockSupabaseForResult();
     const { createLaboratoryResultAction } = await importActions();
 
     const result = await createLaboratoryResultAction({ status: "idle" }, buildForm(TEXT_RESULT_FIELDS));
 
     expect(result.status).toBe("success");
-    expect(resultInsertSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ result_type: "text", text_value: "Ausência de hemácias", numeric_value: null }),
-    );
+    const payload = rpcSpy.mock.calls[0][1] as { p_components: Record<string, unknown>[] };
+    expect(payload.p_components[0]).toMatchObject({
+      resultType: "text",
+      textValue: "Ausência de hemácias",
+      numericValue: null,
+    });
+  });
+
+  it("registra painel multicomponente (hemograma) em uma unica chamada atomica", async () => {
+    mockCapabilities();
+    const { rpcSpy } = mockSupabaseForResult();
+    const { createLaboratoryResultAction } = await importActions();
+
+    const result = await createLaboratoryResultAction({ status: "idle" }, buildForm(PANEL_RESULT_FIELDS));
+
+    expect(result.status).toBe("success");
+    expect(rpcSpy).toHaveBeenCalledTimes(1);
+    const payload = rpcSpy.mock.calls[0][1] as { p_components: Record<string, unknown>[] };
+    expect(payload.p_components).toHaveLength(2);
+    expect(payload.p_components.map((c) => c.componentName)).toEqual(["Hemoglobina", "Hematócrito"]);
   });
 
   it("item nao encontrado na solicitacao e bloqueado", async () => {
@@ -512,7 +554,7 @@ describe("createLaboratoryResultAction", () => {
 
   it("check_violation do banco e mapeado para blocked sem vazar codigo", async () => {
     mockCapabilities();
-    mockSupabaseForResult({ resultInsertError: { code: "23514" } });
+    mockSupabaseForResult({ resultRpcError: { code: "23514" } });
     const { createLaboratoryResultAction } = await importActions();
 
     const result = await createLaboratoryResultAction({ status: "idle" }, buildForm(NUMERIC_RESULT_FIELDS));
@@ -534,12 +576,54 @@ describe("createLaboratoryResultAction", () => {
   });
 });
 
-describe("createLaboratoryResultCorrectionAction", () => {
-  const CORRECTION_FIELDS = { ...NUMERIC_RESULT_FIELDS, numericValue: "139", correctsResultRef: "e".repeat(32) };
+describe("finalizeLaboratoryResultAction", () => {
+  const FINALIZE_FIELDS = {
+    ...NUMERIC_RESULT_FIELDS,
+    preliminaryResultRef: "e".repeat(32),
+  };
 
-  it("resolve corrects_result_id no servidor, restrito ao mesmo item", async () => {
+  it("finaliza preliminar via RPC com supersession_reason=finalization e status=final", async () => {
     mockCapabilities();
-    const { resultInsertSpy } = mockSupabaseForResult();
+    const { rpcSpy } = mockSupabaseForResult();
+    const { finalizeLaboratoryResultAction } = await importActions();
+
+    const finalizeFields = { ...FINALIZE_FIELDS };
+    delete (finalizeFields as Record<string, unknown>).status;
+
+    const result = await finalizeLaboratoryResultAction({ status: "idle" }, buildForm(finalizeFields));
+
+    expect(result.status).toBe("success");
+    expect(rpcSpy).toHaveBeenCalledWith(
+      "create_laboratory_result_with_components",
+      expect.objectContaining({
+        p_status: "final",
+        p_supersedes_result_id: CORRECTS_ID,
+        p_supersession_reason: "finalization",
+      }),
+    );
+  });
+
+  it("preliminar nao encontrado no mesmo item e bloqueado", async () => {
+    mockCapabilities();
+    mockSupabaseForResult({ correctsFound: false });
+    const { finalizeLaboratoryResultAction } = await importActions();
+
+    const result = await finalizeLaboratoryResultAction({ status: "idle" }, buildForm(FINALIZE_FIELDS));
+
+    expect(result.status).toBe("blocked");
+  });
+});
+
+describe("createLaboratoryResultCorrectionAction", () => {
+  const CORRECTION_FIELDS = {
+    ...NUMERIC_RESULT_FIELDS,
+    componentNumericValue: ["139"],
+    correctsResultRef: "e".repeat(32),
+  };
+
+  it("resolve o predecessor no servidor (restrito ao mesmo item) e grava supersession_reason=correction", async () => {
+    mockCapabilities();
+    const { rpcSpy } = mockSupabaseForResult();
     const { createLaboratoryResultCorrectionAction } = await importActions();
 
     const result = await createLaboratoryResultCorrectionAction(
@@ -548,9 +632,16 @@ describe("createLaboratoryResultCorrectionAction", () => {
     );
 
     expect(result.status).toBe("success");
-    expect(resultInsertSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ corrects_result_id: CORRECTS_ID, numeric_value: 139 }),
+    expect(rpcSpy).toHaveBeenCalledWith(
+      "create_laboratory_result_with_components",
+      expect.objectContaining({
+        p_status: "final",
+        p_supersedes_result_id: CORRECTS_ID,
+        p_supersession_reason: "correction",
+      }),
     );
+    const payload = rpcSpy.mock.calls[0][1] as { p_components: Record<string, unknown>[] };
+    expect(payload.p_components[0]).toMatchObject({ numericValue: 139 });
   });
 
   it("resultado a corrigir nao encontrado no mesmo item e bloqueado", async () => {

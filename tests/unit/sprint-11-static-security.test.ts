@@ -275,7 +275,18 @@ describe("Sprint 11 - resolver server-side", () => {
 
   it("separa explicitamente AUDIT HISTORY (results/history) de SERIE CLINICA EFETIVA (effectiveResults)", () => {
     expect(resolverSource).toMatch(/effectiveResults/);
-    expect(resolverSource).toMatch(/isCorrected/);
+    expect(resolverSource).toMatch(/supersededBy/);
+  });
+
+  it("resultado legado sem componentes proprios e sintetizado como 1 componente (nunca modelo paralelo)", () => {
+    expect(resolverSource).toMatch(/componentsByResult/);
+    expect(resolverSource).toMatch(/realComponents/);
+  });
+
+  it("finalization e correction sao mecanismos distintos, ambos lidos a partir de supersession_reason", () => {
+    expect(resolverSource).toMatch(/supersessionReason/);
+    expect(resolverSource).toMatch(/"finalization"/);
+    expect(resolverSource).toMatch(/"correction"/);
   });
 
   it("nenhuma interpretacao clinica, alerta ou faixa de normalidade e calculada", () => {
@@ -338,20 +349,32 @@ describe("Sprint 11 - Server Actions", () => {
 
   it("toda mutacao chama requireManage antes de tocar no banco", () => {
     const exportedActions = actions.match(/export async function \w+Action\([\s\S]*?\n\}/g) ?? [];
-    expect(exportedActions.length).toBe(5);
+    expect(exportedActions.length).toBe(6);
     for (const action of exportedActions) {
       expect(action).toMatch(/requireManage\(/);
     }
   });
 
-  it("numeric e text sao mutuamente exclusivos no payload de insercao de resultado", () => {
-    expect(actions).toMatch(/result_type:\s*"numeric"/);
-    expect(actions).toMatch(/result_type:\s*"text"/);
+  it("numeric e text sao mutuamente exclusivos por componente (nunca ambos, nunca nenhum)", () => {
+    expect(actions).toMatch(/resultType === "numeric"/);
+    expect(actions).toMatch(/resultType === "text"/);
+    expect(actions).toMatch(/z\.enum\(\["numeric", "text"\]\)/);
   });
 
-  it("a correcao resolve corrects_result_id no servidor, restrito ao mesmo item", () => {
+  it("a criacao de resultado (registro, finalizacao e correcao) e sempre atomica via a RPC dedicada", () => {
+    expect(actions).toMatch(/create_laboratory_result_with_components/);
+    expect((actions.match(/createLaboratoryResultWithComponents\(supabase/g) ?? []).length).toBe(3);
+  });
+
+  it("finalizacao e correcao resolvem o predecessor no servidor, restrito ao mesmo item", () => {
+    expect(actions).toMatch(/preliminaryResultRef/);
     expect(actions).toMatch(/correctsResultRef/);
-    expect(actions).toMatch(/eq\("order_item_id", resolved\.itemId\)/);
+    expect(actions).toMatch(/resolveResultId\(\s*supabase,\s*gate\.hospitalId,\s*resolved\.itemId/);
+  });
+
+  it("finalizacao grava supersession_reason=finalization; correcao grava supersession_reason=correction", () => {
+    expect(actions).toMatch(/p_supersession_reason:\s*"finalization"/);
+    expect(actions).toMatch(/p_supersession_reason:\s*"correction"/);
   });
 });
 
@@ -381,10 +404,20 @@ describe("Sprint 11 - controles cliente (formularios)", () => {
     // laboratoriais frequentemente tem valores decimais (ex.: potassio 4.2
     // mmol/L) - o campo precisa aceitar qualquer casa decimal.
     const numericFieldBlock = controls.slice(
-      controls.indexOf('name="numericValue"') - 200,
-      controls.indexOf('name="numericValue"') + 150,
+      controls.indexOf('name="componentNumericValue"') - 200,
+      controls.indexOf('name="componentNumericValue"') + 150,
     );
     expect(numericFieldBlock).toMatch(/step=["'`]any["'`]/);
+  });
+
+  it("permite adicionar componentes dinamicamente (painel multicomponente)", () => {
+    expect(controls).toMatch(/\+ Adicionar componente/);
+    expect(controls).toMatch(/componentName/);
+  });
+
+  it("finalizacao envia preliminaryResultRef, nunca edita o resultado preliminar", () => {
+    expect(controls).toMatch(/finalizeLaboratoryResultAction/);
+    expect(controls).toMatch(/preliminaryResultRef/);
   });
 });
 
@@ -443,8 +476,117 @@ describe("Sprint 11 - ClinicalTimeline: exames como nova fonte de projecao", () 
       page.indexOf("function buildLaboratoryTimelineEvents"),
       page.indexOf("function renderLaboratoryResultsSummary"),
     );
-    expect(buildFn).toMatch(/correctsResultRef !== null[\s\S]{0,600}occurredAt:\s*result\.createdAt/);
+    expect(buildFn).toMatch(/supersessionReason === "correction"[\s\S]{0,600}occurredAt:\s*result\.createdAt/);
     expect(buildFn).toMatch(/occurredAt:\s*result\.resultedAt/);
+  });
+
+  it("um RESULT gera um evento (nunca um evento por componente)", () => {
+    const page = readStrippedTs(PATIENT_DETAIL_PAGE);
+    const buildFn = page.slice(
+      page.indexOf("function buildLaboratoryTimelineEvents"),
+      page.indexOf("function renderLaboratoryResultsSummary"),
+    );
+    expect(buildFn).toMatch(/for \(const result of item\.results\)/);
+    expect(buildFn).not.toMatch(/for \(const component of/);
+  });
+});
+
+describe("Sprint 11B - migracao SQL (hardening clinico): componentes, supersessao e atomicidade", () => {
+  const MIGRATION_COMPONENTS = "supabase/migrations/20260901010000_sprint_11_laboratory_result_components.sql";
+  const sql = readStrippedSql(MIGRATION_COMPONENTS);
+
+  it("nao usa service_role, auth.users ou SQL dinamico", () => {
+    expect(sql).not.toMatch(/service[_-]?role/i);
+    expect(sql).not.toMatch(/auth\.users/);
+    expect(sql).not.toMatch(/execute\s+format/i);
+  });
+
+  it("nenhuma funcao e SECURITY DEFINER; a RPC de criacao atomica e SECURITY INVOKER", () => {
+    expect(sql).not.toMatch(/security definer/i);
+    expect(sql).toMatch(/create_laboratory_result_with_components[\s\S]{0,400}security invoker/);
+    expect(sql).toMatch(/set search_path = ''/);
+  });
+
+  it("laboratory_result_components: RLS habilitada, fail-closed, sem nova capability", () => {
+    expect(sql).toMatch(/alter table public\.laboratory_result_components enable row level security/);
+    expect(sql).toMatch(/revoke all on table public\.laboratory_result_components from public, anon, authenticated/);
+    expect(sql).toMatch(/laboratory_exams\.read/);
+    expect(sql).toMatch(/laboratory_exams\.manage/);
+    expect(sql).not.toMatch(/insert into public\.permissions/);
+  });
+
+  it("laboratory_result_components e append-only: sem grant de UPDATE/DELETE, com bloqueio estrutural", () => {
+    expect(sql).not.toMatch(/grant update/i);
+    expect(sql).not.toMatch(/grant delete/i);
+    expect(sql).toMatch(/laboratory_result_components_block_update/);
+    expect(sql).toMatch(/laboratory_result_components_block_delete/);
+    expect(sql).toMatch(/block_laboratory_immutable_mutation/);
+  });
+
+  it("componente: numeric XOR text, nunca ambos, nunca nenhum", () => {
+    expect(sql).toMatch(/laboratory_result_components_numeric_xor_text/);
+  });
+
+  it("FK composta garante que o componente pertence ao mesmo result/item/order/hospital/organization", () => {
+    expect(sql).toMatch(/laboratory_result_components_result_chain_fk/);
+    expect(sql).toMatch(
+      /references public\.laboratory_results\(id, order_item_id, order_id, hospital_id, organization_id\)/,
+    );
+  });
+
+  it("supersedes_result_id/supersession_reason: par obrigatorio e FK self-referencial pelo mesmo item/paciente/episodio/hospital/organizacao", () => {
+    expect(sql).toMatch(/laboratory_results_supersedes_pair/);
+    expect(sql).toMatch(/laboratory_results_supersession_reason_valid/);
+    expect(sql).toMatch(/laboratory_results_supersedes_not_self/);
+    expect(sql).toMatch(
+      /laboratory_results_supersedes_item_patient_episode_hospital_org_fk[\s\S]{0,300}references public\.laboratory_results\(id, order_item_id, patient_id, episode_id, hospital_id, organization_id\)/,
+    );
+  });
+
+  it("anti-bifurcacao: indice unico parcial em supersedes_result_id", () => {
+    expect(sql).toMatch(
+      /create unique index laboratory_results_supersedes_result_id_unique[\s\S]{0,120}on public\.laboratory_results \(supersedes_result_id\)[\s\S]{0,40}where supersedes_result_id is not null/i,
+    );
+  });
+
+  it("finalization exige predecessor preliminary; correction exige predecessor final", () => {
+    expect(sql).toMatch(/enforce_laboratory_result_supersession/);
+    expect(sql).toMatch(/predecessor_status is distinct from 'preliminary'/);
+    expect(sql).toMatch(/predecessor_status is distinct from 'final'/);
+  });
+
+  it("colunas legadas do cabecalho tornam-se opcionais, com constraint hibrida coerente", () => {
+    expect(sql).toMatch(/laboratory_results_legacy_scalar_consistency/);
+    expect(sql).toMatch(/alter column result_type drop not null/);
+  });
+
+  it("a RPC nunca referencia as colunas legadas do cabecalho no INSERT de laboratory_results", () => {
+    const rpcBlock = sql.slice(
+      sql.indexOf("create or replace function public.create_laboratory_result_with_components"),
+    );
+    const headerInsertBlock = rpcBlock.slice(
+      rpcBlock.indexOf("insert into public.laboratory_results"),
+      rpcBlock.indexOf("returning id into v_result_id"),
+    );
+    for (const legacyColumn of ["result_type", "numeric_value", "text_value", "unit", "reference_range_text", "source_flag"]) {
+      expect(headerInsertBlock).not.toMatch(new RegExp(`\\b${legacyColumn}\\b`));
+    }
+  });
+
+  it("corrects_result_id legado nao e alterado nem re-escrito por esta migration", () => {
+    expect(sql).not.toMatch(/drop column corrects_result_id/i);
+    expect(sql).not.toMatch(/update public\.laboratory_results set corrects_result_id/i);
+  });
+
+  it("nenhuma tabela de sprints anteriores e alterada estruturalmente alem do necessario (novas colunas/constraints em laboratory_results)", () => {
+    expect(sql).not.toMatch(/drop table/i);
+    expect(sql).not.toMatch(/create table public\.laboratory_orders/i);
+  });
+
+  it("nenhum termo de interpretacao clinica aparece", () => {
+    for (const term of CLINICAL_INTERPRETATION_TERMS) {
+      expect(sql).not.toMatch(term);
+    }
   });
 });
 

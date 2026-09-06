@@ -8,29 +8,38 @@ import {
 } from "@/lib/auth/capabilities";
 import { createClient } from "@/lib/supabase/server";
 
-// Sprint 11 - Server Actions de exames laboratoriais e resultados
+// Sprint 11 / 11B - Server Actions de exames laboratoriais e resultados
 //
 // Responsabilidade:
-// Solicitar exames (com itens), registrar coleta, registrar resultado
-// (numerico ou texto) e sua correcao (novo registro que aponta para um
-// anterior via corrects_result_id, que permanece integralmente preservado),
-// e cancelar uma solicitacao. O navegador envia SOMENTE referencias opacas
-// (32 hex) e valores de formulario; patientId, episodeId, orderId, itemId,
-// hospitalId, organizationId, requestedBy/collectedBy/reportedBy (sempre
-// auth.uid()) SAO SEMPRE derivados no servidor, nunca aceitos do cliente. A
-// barreira final e o RLS + os triggers de integridade da Sprint 11 (episodio
-// aberto, solicitacao cancelada nao recebe resultado, resulted_at coerente,
-// imutabilidade estrutural de itens/resultados).
+// Solicitar exames (com itens), registrar coleta, registrar o primeiro
+// resultado de um item (numerico e/ou texto, um ou varios componentes),
+// finalizar um resultado preliminar (finalization) e corrigir um resultado
+// final (correction) - e cancelar uma solicitacao. O navegador envia SOMENTE
+// referencias opacas (32 hex) e valores de formulario; patientId, episodeId,
+// orderId, itemId, hospitalId, organizationId, requestedBy/collectedBy SAO
+// SEMPRE derivados no servidor, nunca aceitos do cliente. A criacao de um
+// resultado (cabecalho + componentes) e SEMPRE atomica via a funcao
+// public.create_laboratory_result_with_components (SECURITY INVOKER - RLS
+// continua a unica barreira de autorizacao, a funcao apenas garante que
+// nunca existe cabecalho sem componente nem componente sem cabecalho).
+//
+// FINALIZATION (preliminar -> final) != CORRECTION (final -> final
+// corrigido): dois mecanismos distintos, nunca confundidos. Nenhum dos dois
+// EDITA o resultado anterior - ambos criam um NOVO registro que APONTA para
+// o anterior via supersedes_result_id/supersession_reason; o resultado
+// anterior permanece integralmente preservado (auditoria).
 //
 // Limites de seguranca:
 // - Nenhum patientId, episodeId, orderId, itemId, hospitalId,
-//   organizationId, reportedBy/requestedBy/collectedBy, papel ou permissao
-//   vem do navegador; referencias opacas nunca autorizam nada.
+//   organizationId, resultId, papel ou permissao vem do navegador;
+//   referencias opacas nunca autorizam nada.
 // - Sem service_role, sem leitura de auth.users, sem SQL dinamico.
-// - Nenhum UPDATE, nenhum DELETE em laboratory_order_items/laboratory_results:
-//   correcao e SEMPRE um INSERT de um novo registro.
+// - Nenhum UPDATE, nenhum DELETE em laboratory_order_items/laboratory_results/
+//   laboratory_result_components: finalizacao e correcao sao SEMPRE um novo
+//   registro.
 // - Nenhum erro interno, UUID ou codigo cru vaza em mensagem.
-// - Nenhuma interpretacao clinica: a action apenas registra.
+// - Nenhuma interpretacao clinica: a action apenas registra o que foi
+//   informado (reference_range_text/source_flag sao SEMPRE dado da origem).
 
 export type LaboratoryExamMutationState =
   | { status: "idle" }
@@ -48,7 +57,7 @@ const EPISODE_NOT_OPEN_MESSAGE = "Este episódio não está aberto para novas so
 const ORDER_REJECTED_MESSAGE =
   "Revise os itens informados: pelo menos um exame com nome válido, dentro dos limites aceitos.";
 const RESULT_REJECTED_MESSAGE =
-  "Revise o resultado informado: use um valor coerente com o tipo escolhido e data/hora coerente com o episódio.";
+  "Revise o resultado informado: cada componente precisa de um valor coerente com o tipo escolhido, e a data/hora precisa ser coerente com o episódio.";
 
 const opaqueRefSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
@@ -350,7 +359,7 @@ export async function cancelLaboratoryOrderAction(
   return { status: "success", message: "Solicitação cancelada." };
 }
 
-// === Registrar resultado (e sua correção) =======================================
+// === Componentes de um resultado (1 = exame simples, N = painel) ===============
 
 const resultedAtSchema = z
   .string()
@@ -360,50 +369,79 @@ const resultedAtSchema = z
   .refine((value) => !Number.isNaN(value.getTime()), "invalid datetime")
   .transform((value) => value.toISOString());
 
-const numericResultInputSchema = z.object({
-  resultType: z.literal("numeric"),
-  numericValue: z
-    .string()
-    .trim()
-    .refine((value) => /^-?\d+(\.\d+)?$/.test(value), "invalid number")
-    .transform((value) => Number(value)),
-  unit: z
-    .string()
-    .trim()
-    .transform((value) => (value.length === 0 ? null : value)),
-});
+const componentInputSchema = z
+  .object({
+    componentName: z.string().trim().min(1).max(200),
+    localCode: z
+      .string()
+      .trim()
+      .transform((value) => (value.length === 0 ? null : value)),
+    resultType: z.enum(["numeric", "text"]),
+    numericValue: z.string().trim(),
+    textValue: z.string().trim(),
+    unit: z
+      .string()
+      .trim()
+      .transform((value) => (value.length === 0 ? null : value)),
+    referenceRangeText: z
+      .string()
+      .trim()
+      .transform((value) => (value.length === 0 ? null : value)),
+    sourceFlag: z
+      .string()
+      .trim()
+      .transform((value) => (value.length === 0 ? null : value)),
+  })
+  .superRefine((value, ctx) => {
+    if (value.resultType === "numeric" && !/^-?\d+(\.\d+)?$/.test(value.numericValue)) {
+      ctx.addIssue({ code: "custom", message: "invalid number", path: ["numericValue"] });
+    }
+    if (value.resultType === "text" && value.textValue.length === 0) {
+      ctx.addIssue({ code: "custom", message: "invalid text", path: ["textValue"] });
+    }
+  });
 
-const textResultInputSchema = z.object({
-  resultType: z.literal("text"),
-  textValue: z.string().trim().min(1),
-});
+type ComponentInput = z.infer<typeof componentInputSchema>;
 
-const resultFieldsSchema = z.object({
-  itemRef: opaqueRefSchema,
-  orderRef: opaqueRefSchema,
-  patientRef: opaqueRefSchema,
-  referenceRangeText: z
-    .string()
-    .trim()
-    .transform((value) => (value.length === 0 ? null : value)),
-  sourceFlag: z
-    .string()
-    .trim()
-    .transform((value) => (value.length === 0 ? null : value)),
-  status: z.enum(["preliminary", "final"]),
-  resultedAt: resultedAtSchema,
-});
+function readComponentInputs(formData: FormData): unknown[] {
+  const names = getStringListField(formData, "componentName");
+  const localCodes = getStringListField(formData, "componentLocalCode");
+  const resultTypes = getStringListField(formData, "componentResultType");
+  const numericValues = getStringListField(formData, "componentNumericValue");
+  const textValues = getStringListField(formData, "componentTextValue");
+  const units = getStringListField(formData, "componentUnit");
+  const referenceRanges = getStringListField(formData, "componentReferenceRangeText");
+  const sourceFlags = getStringListField(formData, "componentSourceFlag");
 
-function readResultTypeFields(formData: FormData): { resultType: "numeric" | "text" } & Record<string, string> {
-  const resultType = getStringField(formData, "resultType");
-  if (resultType === "numeric") {
-    return {
-      resultType: "numeric",
-      numericValue: getStringField(formData, "numericValue"),
-      unit: getStringField(formData, "unit"),
-    };
-  }
-  return { resultType: "text", textValue: getStringField(formData, "textValue") };
+  return names
+    .map((componentName, index) => ({
+      componentName,
+      localCode: localCodes[index] ?? "",
+      resultType: resultTypes[index] === "text" ? "text" : "numeric",
+      numericValue: numericValues[index] ?? "",
+      textValue: textValues[index] ?? "",
+      unit: units[index] ?? "",
+      referenceRangeText: referenceRanges[index] ?? "",
+      sourceFlag: sourceFlags[index] ?? "",
+    }))
+    .filter((component) => component.componentName.trim().length > 0);
+}
+
+// Payload em formato compativel com o parametro jsonb da RPC
+// create_laboratory_result_with_components (chaves em camelCase, mesmas lidas
+// pela funcao via ->>'chave').
+function toRpcComponents(components: ComponentInput[]) {
+  return components.map((component, index) => ({
+    componentName: component.componentName,
+    localCode: component.localCode,
+    resultType: component.resultType,
+    numericValue: component.resultType === "numeric" ? Number(component.numericValue) : null,
+    textValue: component.resultType === "text" ? component.textValue : null,
+    unit: component.unit,
+    referenceRangeText: component.referenceRangeText,
+    sourceFlag: component.sourceFlag,
+    sortOrder: index,
+  }));
 }
 
 async function resolveOrderAndItem(
@@ -438,6 +476,53 @@ async function resolveOrderAndItem(
   return { order: orderResult.data, itemId: itemResult.data.id };
 }
 
+async function resolveResultId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  hospitalId: string,
+  itemId: string,
+  resultRef: string,
+): Promise<{ id: string; status: "preliminary" | "final" } | null> {
+  const result = await supabase
+    .from("laboratory_results")
+    .select("id, status")
+    .eq("hospital_id", hospitalId)
+    .eq("order_item_id", itemId)
+    .eq("management_ref", resultRef)
+    .maybeSingle();
+
+  if (result.error || !result.data) {
+    return null;
+  }
+
+  return { id: result.data.id, status: result.data.status as "preliminary" | "final" };
+}
+
+// A funcao gen types nao marca uuid/text de parametros de RPC como
+// nullable (mesmo aceitando NULL em runtime) - este wrapper tipa a chamada
+// com a assinatura real da funcao SQL (supersedes_result_id/
+// supersession_reason sao explicitamente nullable) em um unico lugar,
+// evitado repetir `as never` em cada action.
+type CreateLaboratoryResultRpcArgs = {
+  p_organization_id: string;
+  p_hospital_id: string;
+  p_patient_id: string;
+  p_episode_id: string;
+  p_order_id: string;
+  p_order_item_id: string;
+  p_status: "preliminary" | "final";
+  p_resulted_at: string;
+  p_supersedes_result_id: string | null;
+  p_supersession_reason: "finalization" | "correction" | null;
+  p_components: ReturnType<typeof toRpcComponents>;
+};
+
+async function createLaboratoryResultWithComponents(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  args: CreateLaboratoryResultRpcArgs,
+) {
+  return supabase.rpc("create_laboratory_result_with_components", args as never);
+}
+
 async function updateOrderStatusAfterResult(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orderId: string,
@@ -470,30 +555,32 @@ async function updateOrderStatusAfterResult(
   await supabase.from("laboratory_orders").update({ status: nextStatus }).eq("id", orderId);
 }
 
+// === Registrar resultado (1 ou N componentes) ===================================
+
+const createResultHeaderSchema = z.object({
+  itemRef: opaqueRefSchema,
+  orderRef: opaqueRefSchema,
+  patientRef: opaqueRefSchema,
+  status: z.enum(["preliminary", "final"]),
+  resultedAt: resultedAtSchema,
+});
+
 export async function createLaboratoryResultAction(
   previousState: LaboratoryExamMutationState,
   formData: FormData,
 ): Promise<LaboratoryExamMutationState> {
   void previousState;
 
-  const typeFields = readResultTypeFields(formData);
-  const commonFields = {
+  const parsedHeader = createResultHeaderSchema.safeParse({
     itemRef: getStringField(formData, "itemRef"),
     orderRef: getStringField(formData, "orderRef"),
     patientRef: getStringField(formData, "patientRef"),
-    referenceRangeText: getStringField(formData, "referenceRangeText"),
-    sourceFlag: getStringField(formData, "sourceFlag"),
     status: getStringField(formData, "status"),
     resultedAt: getStringField(formData, "resultedAt"),
-  };
+  });
+  const parsedComponents = z.array(componentInputSchema).min(1).safeParse(readComponentInputs(formData));
 
-  const parsedCommon = resultFieldsSchema.safeParse(commonFields);
-  const parsedTyped =
-    typeFields.resultType === "numeric"
-      ? numericResultInputSchema.safeParse(typeFields)
-      : textResultInputSchema.safeParse(typeFields);
-
-  if (!parsedCommon.success || !parsedTyped.success) {
+  if (!parsedHeader.success || !parsedComponents.success) {
     return { status: "blocked", message: INVALID_INPUT_MESSAGE };
   }
 
@@ -508,36 +595,26 @@ export async function createLaboratoryResultAction(
   const resolved = await resolveOrderAndItem(
     supabase,
     gate.hospitalId,
-    parsedCommon.data.orderRef,
-    parsedCommon.data.itemRef,
+    parsedHeader.data.orderRef,
+    parsedHeader.data.itemRef,
   );
 
   if (resolved === null) {
     return { status: "blocked", message: LINK_UNAVAILABLE_MESSAGE };
   }
 
-  const payload =
-    parsedTyped.data.resultType === "numeric"
-      ? {
-          result_type: "numeric" as const,
-          numeric_value: parsedTyped.data.numericValue,
-          text_value: null,
-          unit: parsedTyped.data.unit,
-        }
-      : { result_type: "text" as const, numeric_value: null, text_value: parsedTyped.data.textValue, unit: null };
-
-  const { error } = await supabase.from("laboratory_results").insert({
-    organization_id: gate.organizationId,
-    hospital_id: gate.hospitalId,
-    patient_id: resolved.order.patient_id,
-    episode_id: resolved.order.episode_id,
-    order_id: resolved.order.id,
-    order_item_id: resolved.itemId,
-    resulted_at: parsedCommon.data.resultedAt,
-    status: parsedCommon.data.status,
-    reference_range_text: parsedCommon.data.referenceRangeText,
-    source_flag: parsedCommon.data.sourceFlag,
-    ...payload,
+  const { error } = await createLaboratoryResultWithComponents(supabase, {
+    p_organization_id: gate.organizationId,
+    p_hospital_id: gate.hospitalId,
+    p_patient_id: resolved.order.patient_id,
+    p_episode_id: resolved.order.episode_id,
+    p_order_id: resolved.order.id,
+    p_order_item_id: resolved.itemId,
+    p_status: parsedHeader.data.status,
+    p_resulted_at: parsedHeader.data.resultedAt,
+    p_supersedes_result_id: null,
+    p_supersession_reason: null,
+    p_components: toRpcComponents(parsedComponents.data),
   });
 
   if (error) {
@@ -546,13 +623,103 @@ export async function createLaboratoryResultAction(
 
   await updateOrderStatusAfterResult(supabase, resolved.order.id, resolved.order.status);
 
-  revalidatePath(`/painel/assistencia/pacientes/${parsedCommon.data.patientRef}`);
+  revalidatePath(`/painel/assistencia/pacientes/${parsedHeader.data.patientRef}`);
 
   return { status: "success", message: "Resultado registrado com sucesso." };
 }
 
-const correctionResultFieldsSchema = resultFieldsSchema.extend({
+// === Finalizar resultado preliminar (finalization: preliminary -> final) ======
+
+const finalizeResultHeaderSchema = z.object({
+  itemRef: opaqueRefSchema,
+  orderRef: opaqueRefSchema,
+  patientRef: opaqueRefSchema,
+  preliminaryResultRef: opaqueRefSchema,
+  resultedAt: resultedAtSchema,
+});
+
+export async function finalizeLaboratoryResultAction(
+  previousState: LaboratoryExamMutationState,
+  formData: FormData,
+): Promise<LaboratoryExamMutationState> {
+  void previousState;
+
+  const parsedHeader = finalizeResultHeaderSchema.safeParse({
+    itemRef: getStringField(formData, "itemRef"),
+    orderRef: getStringField(formData, "orderRef"),
+    patientRef: getStringField(formData, "patientRef"),
+    preliminaryResultRef: getStringField(formData, "preliminaryResultRef"),
+    resultedAt: getStringField(formData, "resultedAt"),
+  });
+  const parsedComponents = z.array(componentInputSchema).min(1).safeParse(readComponentInputs(formData));
+
+  if (!parsedHeader.success || !parsedComponents.success) {
+    return { status: "blocked", message: INVALID_INPUT_MESSAGE };
+  }
+
+  const gate = await requireManage((c) => c.canManageLaboratoryExams);
+
+  if (gate.status !== "allowed") {
+    return { status: gate.status, message: gate.message };
+  }
+
+  const supabase = await createClient();
+
+  const resolved = await resolveOrderAndItem(
+    supabase,
+    gate.hospitalId,
+    parsedHeader.data.orderRef,
+    parsedHeader.data.itemRef,
+  );
+
+  if (resolved === null) {
+    return { status: "blocked", message: LINK_UNAVAILABLE_MESSAGE };
+  }
+
+  const preliminary = await resolveResultId(
+    supabase,
+    gate.hospitalId,
+    resolved.itemId,
+    parsedHeader.data.preliminaryResultRef,
+  );
+
+  if (preliminary === null) {
+    return { status: "blocked", message: LINK_UNAVAILABLE_MESSAGE };
+  }
+
+  const { error } = await createLaboratoryResultWithComponents(supabase, {
+    p_organization_id: gate.organizationId,
+    p_hospital_id: gate.hospitalId,
+    p_patient_id: resolved.order.patient_id,
+    p_episode_id: resolved.order.episode_id,
+    p_order_id: resolved.order.id,
+    p_order_item_id: resolved.itemId,
+    p_status: "final",
+    p_resulted_at: parsedHeader.data.resultedAt,
+    p_supersedes_result_id: preliminary.id,
+    p_supersession_reason: "finalization",
+    p_components: toRpcComponents(parsedComponents.data),
+  });
+
+  if (error) {
+    return mapInsertError(error as SupabaseMutationError, RESULT_REJECTED_MESSAGE);
+  }
+
+  await updateOrderStatusAfterResult(supabase, resolved.order.id, resolved.order.status);
+
+  revalidatePath(`/painel/assistencia/pacientes/${parsedHeader.data.patientRef}`);
+
+  return { status: "success", message: "Resultado finalizado com sucesso." };
+}
+
+// === Corrigir resultado final (correction: final -> final corrigido) ==========
+
+const correctionResultHeaderSchema = z.object({
+  itemRef: opaqueRefSchema,
+  orderRef: opaqueRefSchema,
+  patientRef: opaqueRefSchema,
   correctsResultRef: opaqueRefSchema,
+  resultedAt: resultedAtSchema,
 });
 
 export async function createLaboratoryResultCorrectionAction(
@@ -561,25 +728,16 @@ export async function createLaboratoryResultCorrectionAction(
 ): Promise<LaboratoryExamMutationState> {
   void previousState;
 
-  const typeFields = readResultTypeFields(formData);
-  const commonFields = {
+  const parsedHeader = correctionResultHeaderSchema.safeParse({
     itemRef: getStringField(formData, "itemRef"),
     orderRef: getStringField(formData, "orderRef"),
     patientRef: getStringField(formData, "patientRef"),
-    referenceRangeText: getStringField(formData, "referenceRangeText"),
-    sourceFlag: getStringField(formData, "sourceFlag"),
-    status: getStringField(formData, "status"),
-    resultedAt: getStringField(formData, "resultedAt"),
     correctsResultRef: getStringField(formData, "correctsResultRef"),
-  };
+    resultedAt: getStringField(formData, "resultedAt"),
+  });
+  const parsedComponents = z.array(componentInputSchema).min(1).safeParse(readComponentInputs(formData));
 
-  const parsedCommon = correctionResultFieldsSchema.safeParse(commonFields);
-  const parsedTyped =
-    typeFields.resultType === "numeric"
-      ? numericResultInputSchema.safeParse(typeFields)
-      : textResultInputSchema.safeParse(typeFields);
-
-  if (!parsedCommon.success || !parsedTyped.success) {
+  if (!parsedHeader.success || !parsedComponents.success) {
     return { status: "blocked", message: INVALID_INPUT_MESSAGE };
   }
 
@@ -594,53 +752,37 @@ export async function createLaboratoryResultCorrectionAction(
   const resolved = await resolveOrderAndItem(
     supabase,
     gate.hospitalId,
-    parsedCommon.data.orderRef,
-    parsedCommon.data.itemRef,
+    parsedHeader.data.orderRef,
+    parsedHeader.data.itemRef,
   );
 
   if (resolved === null) {
     return { status: "blocked", message: LINK_UNAVAILABLE_MESSAGE };
   }
 
-  const correctsResult = await supabase
-    .from("laboratory_results")
-    .select("id")
-    .eq("hospital_id", gate.hospitalId)
-    .eq("order_item_id", resolved.itemId)
-    .eq("management_ref", parsedCommon.data.correctsResultRef)
-    .maybeSingle();
+  const predecessor = await resolveResultId(
+    supabase,
+    gate.hospitalId,
+    resolved.itemId,
+    parsedHeader.data.correctsResultRef,
+  );
 
-  if (correctsResult.error) {
-    return { status: "error", message: TEMPORARY_ERROR_MESSAGE };
-  }
-
-  if (!correctsResult.data) {
+  if (predecessor === null) {
     return { status: "blocked", message: LINK_UNAVAILABLE_MESSAGE };
   }
 
-  const payload =
-    parsedTyped.data.resultType === "numeric"
-      ? {
-          result_type: "numeric" as const,
-          numeric_value: parsedTyped.data.numericValue,
-          text_value: null,
-          unit: parsedTyped.data.unit,
-        }
-      : { result_type: "text" as const, numeric_value: null, text_value: parsedTyped.data.textValue, unit: null };
-
-  const { error } = await supabase.from("laboratory_results").insert({
-    organization_id: gate.organizationId,
-    hospital_id: gate.hospitalId,
-    patient_id: resolved.order.patient_id,
-    episode_id: resolved.order.episode_id,
-    order_id: resolved.order.id,
-    order_item_id: resolved.itemId,
-    resulted_at: parsedCommon.data.resultedAt,
-    status: parsedCommon.data.status,
-    reference_range_text: parsedCommon.data.referenceRangeText,
-    source_flag: parsedCommon.data.sourceFlag,
-    corrects_result_id: correctsResult.data.id,
-    ...payload,
+  const { error } = await createLaboratoryResultWithComponents(supabase, {
+    p_organization_id: gate.organizationId,
+    p_hospital_id: gate.hospitalId,
+    p_patient_id: resolved.order.patient_id,
+    p_episode_id: resolved.order.episode_id,
+    p_order_id: resolved.order.id,
+    p_order_item_id: resolved.itemId,
+    p_status: "final",
+    p_resulted_at: parsedHeader.data.resultedAt,
+    p_supersedes_result_id: predecessor.id,
+    p_supersession_reason: "correction",
+    p_components: toRpcComponents(parsedComponents.data),
   });
 
   if (error) {
@@ -649,7 +791,7 @@ export async function createLaboratoryResultCorrectionAction(
 
   await updateOrderStatusAfterResult(supabase, resolved.order.id, resolved.order.status);
 
-  revalidatePath(`/painel/assistencia/pacientes/${parsedCommon.data.patientRef}`);
+  revalidatePath(`/painel/assistencia/pacientes/${parsedHeader.data.patientRef}`);
 
   return { status: "success", message: "Correção de resultado registrada com sucesso." };
 }
