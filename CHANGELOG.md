@@ -6,6 +6,10 @@ Todas as mudancas relevantes do projeto devem ser registradas aqui.
 
 ## 2026-09-06
 
+### Merge da Sprint 11 na main
+
+- Sprint 11 (nucleo + hardening 11B) integrada na `main` via `merge --no-ff`, parents `9cacfc5`/`5d09aa1`. Validacao pos-merge completa: lint, typecheck, 987 testes unitarios, build, `db:lint` e `db:test` (mesma contaminacao preexistente documentada de tres falhas conhecidas, nenhuma regressao). Branch `sprint/11-exames-laboratoriais-resultados` preservada.
+
 ### Sprint 11B - Hardening clinico do modelo de resultados laboratoriais
 
 - Branch `sprint/11-exames-laboratoriais-resultados` (a mesma da Sprint 11 nucleo, ainda nao mesclada) recebe hardening clinico: o modelo original resolvia exames de UM analito, mas colapsava exames multicomponentes (hemograma, gasometria) em um unico registro escalar. Consolidado definitivamente: EXAME SOLICITADO != ANALITO/COMPONENTE; RESULTADO = VERSAO/CABECALHO; COMPONENTE = VALOR CLINICO INDIVIDUAL. 1 componente = exame simples, N componentes = painel — o MESMO modelo, nunca dois modelos paralelos.

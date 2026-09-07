@@ -19,7 +19,7 @@ As sprints constroem progressivamente a Visao Funcional Completa. A Primeira Ver
 | Sprint 08 | Mapa do hospital | Concluída |
 | Sprint 09 | Workspace assistencial, navegacao clinica e linha do tempo | Concluída |
 | Sprint 10 | Sinais vitais e monitorizacao clinica | Concluída (integrada na main) |
-| Sprint 11 | Exames laboratoriais e resultados | Concluída funcionalmente (aguardando merge) |
+| Sprint 11 | Exames laboratoriais e resultados | Concluída (integrada na main) |
 | Sprint 12 | Versionamento de protocolos | Pendente |
 | Sprint 13 | Execucao de protocolos e historico longitudinal | Pendente |
 | Sprint 14 | Gestao clinica e linha do tempo sem automacao decisoria | Pendente |
@@ -227,7 +227,7 @@ Historico longitudinal, linha do tempo, evolucoes assistenciais, complementacao,
 - **Sprint 11B (hardening clinico, 2026-09-06)**, na MESMA branch: consolida EXAME SOLICITADO != ANALITO/COMPONENTE e RESULTADO (versao/cabecalho) != COMPONENTE (valor individual) via a nova tabela `public.laboratory_result_components` (1 componente = exame simples, N = painel, append-only, FK composta amarrada a resultado/item/solicitacao/hospital/organizacao). Consolida tambem PRELIMINAR->FINAL (`finalization`) != FINAL->FINAL CORRIGIDO (`correction`) via `supersedes_result_id`/`supersession_reason`, substituindo `corrects_result_id` (mantido LEGACY/lido para compatibilidade, nunca mais escrito) para novas gravacoes; anti-bifurcacao e trigger de validacao de predecessor (`enforce_laboratory_result_supersession`) em nivel de banco. Criacao atomica via RPC `create_laboratory_result_with_components` (SECURITY INVOKER). Nenhuma capability nova (seguem VINTE E UM); nenhum dado legado tocado.
 - Resultado validado da Sprint 11B: 987 testes unitarios aprovados; pgTAP `016` ampliado no mesmo arquivo (117 verificacoes, 100% aprovado); lint, typecheck, build e `db:lint` aprovados; E2E em navegador real (Chromium headless via CDP contra build de producao, 27/27 verificacoes) cobrindo painel multicomponente (hemograma, 4 componentes), cadeia preliminary->finalization->correction completa (sodio 138->139->140) com badges corretos e resultado efetivo/Resumo Clinico/Linha do Tempo coerentes.
 - Contaminacao pre-existente NAO relacionada identificada e removida com aprovacao do usuario (linha ficticia orfa em `administrative_audit_events` de sessao anterior, poluindo pgTAP `009`/`010` do Sprint 04); `db:test` voltou a base de tres falhas conhecidas.
-- Sprint 11 (nucleo + hardening) permanece SEM MERGE na main. Sprint 12 e UX-01 NAO foram iniciadas.
+- Sprint 11 (nucleo + hardening) MESCLADA na main via `merge --no-ff` (2026-09-06); validacao pos-merge completa (lint, typecheck, 987 testes, build, `db:lint`, `db:test` com a mesma base de tres falhas conhecidas). Branch `sprint/11-exames-laboratoriais-resultados` preservada. Sprint 12 e UX-01 NAO foram iniciadas.
 
 ## Observacao sobre Sprint 10
 
