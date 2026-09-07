@@ -32,8 +32,25 @@ import {
   resolveEpisodeVitalSigns,
   resolveVitalSignTrends,
 } from "@/lib/auth/vital-signs";
+import {
+  type LaboratoryOrder,
+  type LaboratoryOrderStatus,
+  type LaboratoryResultComponent,
+  type LaboratoryResultSummaryEntry,
+  resolveEffectiveLaboratoryResults,
+  resolveEpisodeLaboratoryOrders,
+} from "@/lib/auth/laboratory-exams";
 import { CreateCareEpisodeForm, EpisodeCloseControl } from "./episode-controls";
 import { CreateClinicalNoteForm } from "./clinical-note-form";
+import {
+  type LaboratoryComponentFormDefaults,
+  CancelOrderControl,
+  CorrectLaboratoryResultControl,
+  CreateLaboratoryOrderForm,
+  CreateLaboratoryResultForm,
+  FinalizeLaboratoryResultControl,
+  MarkOrderCollectedControl,
+} from "./laboratory-exam-controls";
 import { AssignBedForm, ReleaseBedControl, TransferBedForm } from "./occupancy-controls";
 import { CorrectVitalSignControl, CreateVitalSignForm } from "./vital-sign-controls";
 
@@ -94,6 +111,36 @@ const TREND_FILTERS: { key: TrendFilter; label: string }[] = [
   { key: "glicemia", label: "Glicemia" },
 ];
 
+type ExamFilter = "all" | "pending" | "collected" | "resulted";
+
+const EXAM_FILTERS: { key: ExamFilter; label: string }[] = [
+  { key: "all", label: "Todos" },
+  { key: "pending", label: "Pendentes" },
+  { key: "collected", label: "Coletados" },
+  { key: "resulted", label: "Com resultado" },
+];
+
+const LABORATORY_ORDER_STATUS_LABEL: Record<LaboratoryOrderStatus, string> = {
+  requested: "Solicitado",
+  collected: "Coletado",
+  partially_resulted: "Parcialmente resultado",
+  resulted: "Resultado disponível",
+  cancelled: "Cancelado",
+};
+
+function matchesExamFilter(status: LaboratoryOrderStatus, filter: ExamFilter): boolean {
+  if (filter === "all") {
+    return true;
+  }
+  if (filter === "pending") {
+    return status === "requested";
+  }
+  if (filter === "collected") {
+    return status === "collected";
+  }
+  return status === "partially_resulted" || status === "resulted";
+}
+
 function classifyDiscipline(discipline: NoteDiscipline): NoteFilter {
   if (discipline === "medicine") {
     return "medicine";
@@ -152,14 +199,15 @@ export default async function PatientDetailPage({
   searchParams,
 }: {
   params: Promise<{ patientRef: string }>;
-  searchParams: Promise<{ tab?: string; filter?: string; trend?: string }>;
+  searchParams: Promise<{ tab?: string; filter?: string; trend?: string; examFilter?: string }>;
 }) {
   await requirePortalAccess();
   const { patientRef } = await params;
-  const { tab, filter, trend } = await searchParams;
+  const { tab, filter, trend, examFilter } = await searchParams;
   const activeTab: PatientTab =
     tab === "evolucoes" ||
     tab === "sinais-vitais" ||
+    tab === "exames" ||
     tab === "movimentacoes" ||
     tab === "episodios" ||
     tab === "dados"
@@ -171,6 +219,8 @@ export default async function PatientDetailPage({
     trend === "fc" || trend === "fr" || trend === "spo2" || trend === "temp" || trend === "glicemia"
       ? trend
       : "pa";
+  const activeExamFilter: ExamFilter =
+    examFilter === "pending" || examFilter === "collected" || examFilter === "resulted" ? examFilter : "all";
 
   const patientResult = await resolveActivePatientDetail(patientRef);
 
@@ -281,6 +331,7 @@ export default async function PatientDetailPage({
         {activeTab === "sinais-vitais"
           ? await renderVitalSignsTab(patientRef, currentEpisode, activeTrend)
           : null}
+        {activeTab === "exames" ? await renderExamsTab(patientRef, currentEpisode, activeExamFilter) : null}
         {activeTab === "movimentacoes" ? await renderMovementsTab(episodes) : null}
         {activeTab === "episodios"
           ? await renderEpisodesTab(episodes, patientRef, canManageEpisodes)
@@ -442,6 +493,162 @@ function renderVitalSignValues(record: VitalSignRecord | null) {
   );
 }
 
+// === Sprint 11 - Exames laboratoriais e resultados =============================
+
+function formatLaboratoryResultValue(result: {
+  resultType: "numeric" | "text";
+  numericValue: number | null;
+  textValue: string | null;
+  unit: string | null;
+}): string {
+  if (result.resultType === "numeric") {
+    return result.unit !== null ? `${result.numericValue} ${result.unit}` : `${result.numericValue}`;
+  }
+  return result.textValue ?? "";
+}
+
+// Renderiza o snapshot de componentes de UM resultado: exame simples (1
+// componente) permanece direto, sem repetir o nome do componente (ja
+// exibido pelo nome do item); painel (N componentes) lista cada analito com
+// seu proprio nome, valor, unidade, faixa de referencia e flag.
+function renderLaboratoryResultComponents(components: LaboratoryResultComponent[]) {
+  if (components.length === 0) {
+    return <EmptyState message="Sem componentes registrados." />;
+  }
+
+  if (components.length === 1) {
+    const component = components[0];
+    return (
+      <p>
+        <span className="laboratory-result-value">{formatLaboratoryResultValue(component)}</span>{" "}
+        {component.referenceRangeText !== null ? `(ref.: ${component.referenceRangeText}) ` : ""}
+        {component.sourceFlag !== null ? `· Flag informada pelo laboratório: ${component.sourceFlag} ` : ""}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="referral-list">
+      {components.map((component) => (
+        <li className="laboratory-result-component" key={component.managementRef}>
+          <span className="referral-item__name">{component.componentName}</span>{" "}
+          <span className="laboratory-result-value">{formatLaboratoryResultValue(component)}</span>
+          {component.referenceRangeText !== null ? <> (ref.: {component.referenceRangeText})</> : null}
+          {component.sourceFlag !== null ? <> · Flag informada pelo laboratório: {component.sourceFlag}</> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function toComponentFormDefaults(component: LaboratoryResultComponent): LaboratoryComponentFormDefaults {
+  return {
+    componentName: component.componentName,
+    localCode: component.localCode,
+    resultType: component.resultType,
+    numericValue: component.numericValue,
+    textValue: component.textValue,
+    unit: component.unit,
+    referenceRangeText: component.referenceRangeText,
+    sourceFlag: component.sourceFlag,
+  };
+}
+
+function buildLaboratoryOrderPreview(order: LaboratoryOrder): string | undefined {
+  const names = order.items.map((item) => item.examName);
+  return names.length > 0 ? names.join(" · ") : undefined;
+}
+
+function formatComponentsSummary(components: LaboratoryResultComponent[]): string {
+  if (components.length <= 1) {
+    return components.map((component) => formatLaboratoryResultValue(component)).join("");
+  }
+  return components.map((component) => `${component.componentName} ${formatLaboratoryResultValue(component)}`).join(" · ");
+}
+
+// Um RESULT (versao/cabecalho) gera UM evento na timeline, nunca um evento
+// por componente - um hemograma com 4 componentes continua sendo UM evento
+// "Resultado final disponível".
+function buildLaboratoryTimelineEvents(orders: LaboratoryOrder[]): ClinicalTimelineEvent[] {
+  const events: ClinicalTimelineEvent[] = [];
+
+  for (const order of orders) {
+    events.push({
+      id: `lab-order-${order.managementRef}`,
+      kind: "lab",
+      title: "Exame solicitado",
+      meta: buildLaboratoryOrderPreview(order),
+      occurredAt: order.requestedAt,
+    });
+
+    if (order.collectedAt !== null) {
+      events.push({
+        id: `lab-collected-${order.managementRef}`,
+        kind: "lab",
+        title: "Coleta registrada",
+        meta: buildLaboratoryOrderPreview(order),
+        occurredAt: order.collectedAt,
+      });
+    }
+
+    for (const item of order.items) {
+      for (const result of item.results) {
+        const summary = formatComponentsSummary(result.components);
+
+        if (result.supersessionReason === "correction") {
+          // Evento DOCUMENTAL: usa createdAt (instante em que a correcao foi
+          // registrada), nunca resultedAt como se fosse uma nova afericao no
+          // instante errado.
+          events.push({
+            id: `lab-result-${result.managementRef}`,
+            kind: "lab",
+            title: "Correção de resultado",
+            meta: `${item.examName}: ${summary}`,
+            occurredAt: result.createdAt,
+          });
+        } else {
+          events.push({
+            id: `lab-result-${result.managementRef}`,
+            kind: "lab",
+            title: result.status === "final" ? "Resultado final disponível" : "Resultado preliminar disponível",
+            meta: `${item.examName}: ${summary}`,
+            occurredAt: result.resultedAt,
+          });
+        }
+      }
+    }
+  }
+
+  return events;
+}
+
+function renderLaboratoryResultsSummary(entries: LaboratoryResultSummaryEntry[], patientRef: string) {
+  if (entries.length === 0) {
+    return <EmptyState message="Nenhum exame recente." />;
+  }
+
+  return (
+    <>
+      <ul className="referral-list">
+        {entries.map((entry) => (
+          <li className="referral-item" key={`${entry.examName}-${entry.result.resultedAt}`}>
+            <span className="referral-item__name">{entry.examName}</span>{" "}
+            <span className="laboratory-result-value">
+              {entry.result.components.length === 1
+                ? formatLaboratoryResultValue(entry.result.components[0])
+                : "Resultado disponível"}
+            </span>
+            <p>{formatDateTime(entry.result.resultedAt)}</p>
+          </li>
+        ))}
+      </ul>
+      <p>
+        <Link href={`/painel/assistencia/pacientes/${patientRef}?tab=exames`}>Ver todos os exames</Link>
+      </p>
+    </>
+  );
+}
+
 async function renderSummaryTab(
   patientRef: string,
   currentEpisode: { managementRef: string; status: EpisodeStatus; openedAt: string } | null,
@@ -451,6 +658,7 @@ async function renderSummaryTab(
 
   const timelineEvents: ClinicalTimelineEvent[] = [];
   let latestVitals: VitalSignRecord | null = null;
+  let recentLabResults: LaboratoryResultSummaryEntry[] = [];
 
   if (currentEpisode !== null) {
     timelineEvents.push({
@@ -486,6 +694,16 @@ async function renderSummaryTab(
       latestVitals = vitalsResult.latest;
       timelineEvents.push(...buildVitalSignTimelineEvents(vitalsResult.history));
     }
+
+    const labOrdersResult = await resolveEpisodeLaboratoryOrders(currentEpisode.managementRef);
+    if (labOrdersResult.status === "allowed") {
+      timelineEvents.push(...buildLaboratoryTimelineEvents(labOrdersResult.orders));
+    }
+
+    const effectiveLabResult = await resolveEffectiveLaboratoryResults(currentEpisode.managementRef);
+    if (effectiveLabResult.status === "allowed") {
+      recentLabResults = effectiveLabResult.entries.slice(0, 5);
+    }
   }
 
   if (summaryResult.status !== "allowed") {
@@ -494,6 +712,7 @@ async function renderSummaryTab(
         <div className="clinical-grid">
           {renderLocationCard(currentLocation)}
           <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
+          <ClinicalCard title="Exames recentes">{renderLaboratoryResultsSummary(recentLabResults, patientRef)}</ClinicalCard>
         </div>
         <ClinicalSection title="Linha do tempo">
           <ClinicalTimeline events={timelineEvents} />
@@ -510,6 +729,7 @@ async function renderSummaryTab(
         <div className="clinical-grid">
           {renderLocationCard(currentLocation)}
           <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
+          <ClinicalCard title="Exames recentes">{renderLaboratoryResultsSummary(recentLabResults, patientRef)}</ClinicalCard>
         </div>
         <ClinicalSection title="Linha do tempo">
           <ClinicalTimeline events={timelineEvents} />
@@ -535,6 +755,8 @@ async function renderSummaryTab(
         {renderLocationCard(currentLocation)}
 
         <ClinicalCard title="Últimos sinais vitais">{renderVitalSignValues(latestVitals)}</ClinicalCard>
+
+        <ClinicalCard title="Exames recentes">{renderLaboratoryResultsSummary(recentLabResults, patientRef)}</ClinicalCard>
 
         <ClinicalCard title="Última evolução médica">
           {summary.lastMedicineNote === null ? (
@@ -864,6 +1086,152 @@ async function renderVitalSignsTab(
           </ul>
         )}
       </ClinicalSection>
+    </>
+  );
+}
+
+async function renderExamsTab(
+  patientRef: string,
+  currentEpisode: { managementRef: string; status: EpisodeStatus } | null,
+  activeExamFilter: ExamFilter,
+) {
+  if (currentEpisode === null) {
+    return <EmptyState message="Sem episódio assistencial para exibir exames." />;
+  }
+
+  const ordersResult = await resolveEpisodeLaboratoryOrders(currentEpisode.managementRef);
+
+  if (ordersResult.status !== "allowed") {
+    return <EmptyState message="Exames laboratoriais indisponíveis." />;
+  }
+
+  const filteredOrders = ordersResult.orders.filter((order) => matchesExamFilter(order.status, activeExamFilter));
+  const canWrite = ordersResult.canManage && ordersResult.episodeStatus === "open";
+
+  return (
+    <>
+      {canWrite ? <CreateLaboratoryOrderForm episodeRef={currentEpisode.managementRef} patientRef={patientRef} /> : null}
+
+      <nav aria-label="Filtrar exames" className="state-actions">
+        {EXAM_FILTERS.map((option) => (
+          <Link
+            aria-current={activeExamFilter === option.key ? "page" : undefined}
+            className={activeExamFilter === option.key ? "button" : "button button--secondary"}
+            href={`/painel/assistencia/pacientes/${patientRef}?tab=exames&examFilter=${option.key}`}
+            key={option.key}
+          >
+            {option.label}
+          </Link>
+        ))}
+      </nav>
+
+      {filteredOrders.length === 0 ? (
+        <EmptyState message="Nenhuma solicitação de exame com este filtro." />
+      ) : (
+        <ul className="referral-list">
+          {filteredOrders.map((order) => (
+            <li className="referral-item" key={order.managementRef}>
+              <span className="referral-item__name">{formatDateTime(order.requestedAt)}</span>{" "}
+              <StatusBadge tone={order.status === "cancelled" ? "neutral" : "success"}>
+                {LABORATORY_ORDER_STATUS_LABEL[order.status]}
+              </StatusBadge>
+              <p>
+                Solicitado{order.requestedByDisplayName !== null ? ` por ${order.requestedByDisplayName}` : ""}
+                {order.collectedAt !== null
+                  ? ` · Coletado em ${formatDateTime(order.collectedAt)}${order.collectedByDisplayName !== null ? ` por ${order.collectedByDisplayName}` : ""}`
+                  : ""}
+              </p>
+
+              {canWrite && order.status === "requested" ? (
+                <MarkOrderCollectedControl orderRef={order.managementRef} patientRef={patientRef} />
+              ) : null}
+              {canWrite && order.status !== "cancelled" && order.status !== "resulted" ? (
+                <CancelOrderControl orderRef={order.managementRef} patientRef={patientRef} />
+              ) : null}
+
+              <ul className="referral-list">
+                {order.items.map((item) => (
+                  <li className="laboratory-order-item" key={item.managementRef}>
+                    <span className="referral-item__name">{item.examName}</span>
+                    {item.specimenType !== null ? <span> · {item.specimenType}</span> : null}
+
+                    {item.latestResult === null ? (
+                      <EmptyState message="Sem resultado." />
+                    ) : (
+                      <>
+                        {renderLaboratoryResultComponents(item.latestResult.components)}
+                        <p>{item.latestResult.status === "final" ? "Resultado final" : "Resultado preliminar"}</p>
+                        {canWrite && order.status !== "cancelled" && item.latestResult.status === "preliminary" ? (
+                          <FinalizeLaboratoryResultControl
+                            defaults={item.latestResult.components.map(toComponentFormDefaults)}
+                            itemRef={item.managementRef}
+                            orderRef={order.managementRef}
+                            patientRef={patientRef}
+                            preliminaryResultRef={item.latestResult.managementRef}
+                          />
+                        ) : null}
+                      </>
+                    )}
+
+                    {canWrite && order.status !== "cancelled" ? (
+                      <CreateLaboratoryResultForm
+                        examName={item.examName}
+                        itemRef={item.managementRef}
+                        orderRef={order.managementRef}
+                        patientRef={patientRef}
+                      />
+                    ) : null}
+
+                    {item.results.length > 0 ? (
+                      <ul className="referral-list">
+                        {item.results.map((result) => (
+                          <li className="referral-item" key={result.managementRef}>
+                            <span className="referral-item__name">{formatDateTime(result.resultedAt)}</span>{" "}
+                            {result.supersededBy !== null && result.supersededBy.reason === "finalization" ? (
+                              <StatusBadge tone="neutral">Substituído pelo resultado final</StatusBadge>
+                            ) : null}
+                            {result.supersededBy !== null && result.supersededBy.reason === "correction" ? (
+                              <StatusBadge tone="warning">Corrigido</StatusBadge>
+                            ) : null}
+                            {result.supersessionReason === "correction" ? (
+                              <StatusBadge tone="neutral">Correção</StatusBadge>
+                            ) : null}
+                            {result.supersededBy !== null && result.supersededBy.reason === "correction" ? (
+                              <p>Este resultado foi posteriormente corrigido.</p>
+                            ) : null}
+                            {result.supersessionReason !== null && result.supersedesResultResultedAt !== null ? (
+                              <p>
+                                {result.supersessionReason === "finalization"
+                                  ? "Substitui resultado preliminar de "
+                                  : "Corrige resultado final de "}
+                                {formatDateTime(result.supersedesResultResultedAt)}.
+                              </p>
+                            ) : null}
+                            {renderLaboratoryResultComponents(result.components)}
+                            <p>{result.status === "final" ? "Resultado final" : "Resultado preliminar"}</p>
+                            {canWrite &&
+                            order.status !== "cancelled" &&
+                            result.supersededBy === null &&
+                            result.status === "final" ? (
+                              <CorrectLaboratoryResultControl
+                                defaults={result.components.map(toComponentFormDefaults)}
+                                itemRef={item.managementRef}
+                                orderRef={order.managementRef}
+                                patientRef={patientRef}
+                                resultRef={result.managementRef}
+                              />
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

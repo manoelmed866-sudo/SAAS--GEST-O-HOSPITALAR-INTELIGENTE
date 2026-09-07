@@ -27,6 +27,8 @@ const ALL_FALSE: HospitalCapabilities = {
   canManageBedOccupancy: false,
   canReadVitalSigns: false,
   canManageVitalSigns: false,
+  canReadLaboratoryExams: false,
+  canManageLaboratoryExams: false,
 };
 
 describe("nav-items - filterVisibleItems", () => {

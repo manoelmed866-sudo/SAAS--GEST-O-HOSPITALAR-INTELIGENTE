@@ -256,8 +256,8 @@ select is(
     where n.nspname = 'public'
       and p.proname = 'get_effective_hospital_capabilities'
   ),
-  20,
-  'a funcao de capacidades devolve dezenove colunas alem do argumento (Sprint 07 somou seis, Sprint 08 somou duas, Sprint 10 somou duas)'
+  22,
+  'a funcao de capacidades devolve vinte e uma colunas alem do argumento (Sprint 07 somou seis, Sprint 08 somou duas, Sprint 10 somou duas, Sprint 11 somou duas)'
 );
 
 select function_privs_are('public', 'get_effective_hospital_capabilities', ARRAY['uuid'], 'anon', ARRAY[]::text[], 'anon nao executa a funcao de capacidades');

@@ -916,6 +916,10 @@ h1 {
   border-left-color: var(--danger);
 }
 
+.clinical-timeline__item[data-kind="lab"] {
+  border-left-color: var(--accent);
+}
+
 .clinical-timeline__time {
   flex: none;
   width: 5.5rem;
@@ -1079,4 +1083,30 @@ h1 {
   margin: 0.4rem 0 0;
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+/* === Sprint 11 - Exames laboratoriais e resultados ============================= */
+
+.laboratory-order-item {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+.laboratory-order-item:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.laboratory-result-value {
+  font-weight: 700;
+}
+
+.laboratory-result-component {
+  border-top: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+
+.laboratory-result-component:first-child {
+  border-top: none;
+  padding-top: 0;
 }

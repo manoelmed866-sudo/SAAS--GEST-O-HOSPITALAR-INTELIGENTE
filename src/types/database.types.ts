@@ -983,6 +983,376 @@ export type Database = {
           },
         ]
       }
+      laboratory_order_items: {
+        Row: {
+          created_at: string
+          exam_name: string
+          hospital_id: string
+          id: string
+          local_code: string | null
+          management_ref: string
+          order_id: string
+          organization_id: string
+          specimen_type: string | null
+        }
+        Insert: {
+          created_at?: string
+          exam_name: string
+          hospital_id: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          order_id: string
+          organization_id: string
+          specimen_type?: string | null
+        }
+        Update: {
+          created_at?: string
+          exam_name?: string
+          hospital_id?: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          order_id?: string
+          organization_id?: string
+          specimen_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "laboratory_order_items_order_hospital_organization_fk"
+            columns: ["order_id", "hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "laboratory_orders"
+            referencedColumns: ["id", "hospital_id", "organization_id"]
+          },
+        ]
+      }
+      laboratory_orders: {
+        Row: {
+          collected_at: string | null
+          collected_by: string | null
+          created_at: string
+          episode_id: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          organization_id: string
+          patient_id: string
+          requested_at: string
+          requested_by: string | null
+          status: string
+        }
+        Insert: {
+          collected_at?: string | null
+          collected_by?: string | null
+          created_at?: string
+          episode_id: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          organization_id: string
+          patient_id: string
+          requested_at?: string
+          requested_by?: string | null
+          status?: string
+        }
+        Update: {
+          collected_at?: string | null
+          collected_by?: string | null
+          created_at?: string
+          episode_id?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          organization_id?: string
+          patient_id?: string
+          requested_at?: string
+          requested_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "laboratory_orders_collected_by_fkey"
+            columns: ["collected_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "laboratory_orders_episode_patient_hospital_fk"
+            columns: ["episode_id", "patient_id", "hospital_id"]
+            isOneToOne: false
+            referencedRelation: "care_episodes"
+            referencedColumns: ["id", "patient_id", "hospital_id"]
+          },
+          {
+            foreignKeyName: "laboratory_orders_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "laboratory_orders_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      laboratory_result_components: {
+        Row: {
+          component_name: string
+          created_at: string
+          hospital_id: string
+          id: string
+          local_code: string | null
+          management_ref: string
+          numeric_value: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          reference_range_text: string | null
+          result_id: string
+          result_type: string
+          sort_order: number
+          source_flag: string | null
+          text_value: string | null
+          unit: string | null
+        }
+        Insert: {
+          component_name: string
+          created_at?: string
+          hospital_id: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          numeric_value?: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          reference_range_text?: string | null
+          result_id: string
+          result_type: string
+          sort_order?: number
+          source_flag?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Update: {
+          component_name?: string
+          created_at?: string
+          hospital_id?: string
+          id?: string
+          local_code?: string | null
+          management_ref?: string
+          numeric_value?: number | null
+          order_id?: string
+          order_item_id?: string
+          organization_id?: string
+          reference_range_text?: string | null
+          result_id?: string
+          result_type?: string
+          sort_order?: number
+          source_flag?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "laboratory_result_components_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "laboratory_result_components_result_chain_fk"
+            columns: [
+              "result_id",
+              "order_item_id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_results"
+            referencedColumns: [
+              "id",
+              "order_item_id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+        ]
+      }
+      laboratory_results: {
+        Row: {
+          corrects_result_id: string | null
+          created_at: string
+          episode_id: string
+          hospital_id: string
+          id: string
+          management_ref: string
+          numeric_value: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          patient_id: string
+          reference_range_text: string | null
+          reported_by: string | null
+          result_type: string | null
+          resulted_at: string
+          source_flag: string | null
+          status: string
+          supersedes_result_id: string | null
+          supersession_reason: string | null
+          text_value: string | null
+          unit: string | null
+        }
+        Insert: {
+          corrects_result_id?: string | null
+          created_at?: string
+          episode_id: string
+          hospital_id: string
+          id?: string
+          management_ref?: string
+          numeric_value?: number | null
+          order_id: string
+          order_item_id: string
+          organization_id: string
+          patient_id: string
+          reference_range_text?: string | null
+          reported_by?: string | null
+          result_type?: string | null
+          resulted_at?: string
+          source_flag?: string | null
+          status?: string
+          supersedes_result_id?: string | null
+          supersession_reason?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Update: {
+          corrects_result_id?: string | null
+          created_at?: string
+          episode_id?: string
+          hospital_id?: string
+          id?: string
+          management_ref?: string
+          numeric_value?: number | null
+          order_id?: string
+          order_item_id?: string
+          organization_id?: string
+          patient_id?: string
+          reference_range_text?: string | null
+          reported_by?: string | null
+          result_type?: string | null
+          resulted_at?: string
+          source_flag?: string | null
+          status?: string
+          supersedes_result_id?: string | null
+          supersession_reason?: string | null
+          text_value?: string | null
+          unit?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "laboratory_results_corrects_result_item_patient_episode_hospita"
+            columns: [
+              "corrects_result_id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_results"
+            referencedColumns: [
+              "id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+          {
+            foreignKeyName: "laboratory_results_hospital_organization_fk"
+            columns: ["hospital_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "hospitals"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "laboratory_results_item_order_hospital_org_fk"
+            columns: [
+              "order_item_id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_order_items"
+            referencedColumns: [
+              "id",
+              "order_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+          {
+            foreignKeyName: "laboratory_results_order_patient_episode_hospital_org_fk"
+            columns: [
+              "order_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_orders"
+            referencedColumns: [
+              "id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+          {
+            foreignKeyName: "laboratory_results_reported_by_fkey"
+            columns: ["reported_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "laboratory_results_supersedes_item_patient_episode_hospital_org"
+            columns: [
+              "supersedes_result_id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "laboratory_results"
+            referencedColumns: [
+              "id",
+              "order_item_id",
+              "patient_id",
+              "episode_id",
+              "hospital_id",
+              "organization_id",
+            ]
+          },
+        ]
+      }
       organization_membership_roles: {
         Row: {
           created_at: string
@@ -1514,12 +1884,29 @@ export type Database = {
         }
         Returns: string
       }
+      create_laboratory_result_with_components: {
+        Args: {
+          p_components: Json
+          p_episode_id: string
+          p_hospital_id: string
+          p_order_id: string
+          p_order_item_id: string
+          p_organization_id: string
+          p_patient_id: string
+          p_resulted_at: string
+          p_status: string
+          p_supersedes_result_id: string
+          p_supersession_reason: string
+        }
+        Returns: string
+      }
       get_effective_hospital_capabilities: {
         Args: { target_hospital_id: string }
         Returns: {
           can_manage_bed_occupancy: boolean
           can_manage_care_episodes: boolean
           can_manage_clinical_notes: boolean
+          can_manage_laboratory_exams: boolean
           can_manage_memberships: boolean
           can_manage_patients: boolean
           can_manage_referral_network: boolean
@@ -1530,6 +1917,7 @@ export type Database = {
           can_read_care_episodes: boolean
           can_read_clinical_notes: boolean
           can_read_hospital: boolean
+          can_read_laboratory_exams: boolean
           can_read_memberships: boolean
           can_read_patients: boolean
           can_read_referral_network: boolean
